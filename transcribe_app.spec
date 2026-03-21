@@ -7,6 +7,7 @@ from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 
 root = Path(os.getcwd()).resolve()
+icon_path = root / "assets" / "app_icon_v01.ico"
 hiddenimports = collect_submodules("av") + ["faster_whisper", "ctranslate2"]
 binaries = []
 for package_name in ("nvidia.cublas.bin", "nvidia.cudnn.bin", "nvidia.cuda_runtime.bin"):
@@ -64,6 +65,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
+    icon=str(icon_path) if icon_path.exists() else None,
 )
 
 coll = COLLECT(

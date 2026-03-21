@@ -16,6 +16,17 @@ Standalone Windows GPU desktop app for local MP3 transcription with:
 
 This repository was extracted from `sound-camera-payload-lab-byPJ` to isolate the transcript product into a dedicated codebase and delivery flow.
 
+## What this app is for
+
+Transcript_app is aimed at operators and engineers who need:
+
+- local transcription of meeting-style MP3 recordings
+- better results on noisy or far-field recordings
+- multiple preprocessing variants for later editorial consolidation
+- a GPU-only workflow that stays portable between capable Windows workstations
+
+The main intended use case is: take one MP3, run a reliable local transcript, and then optionally produce a richer compare output that can be pasted into GPT for final cleanup or consolidation.
+
 ## Highlights
 
 - Tkinter GUI for single-file `.mp3` transcription
@@ -30,6 +41,39 @@ This repository was extracted from `sound-camera-payload-lab-byPJ` to isolate th
 - Quad Compare output: one GPT-ready Markdown file with aligned compare chunks
 - portable PyInstaller one-folder build with bundled `large-v3` model support
 - PR-time GPT code review workflow
+
+## Functional modes
+
+### 1. Raw transcript
+
+- direct transcription from the source MP3
+- output:
+  - `<input_stem>.transcript.raw.large-v3-gpu.txt`
+
+### 2. Speech enhancement
+
+- preprocessing before transcription
+- intended for noisy or distant speech
+- still produces the same RAW transcript contract
+
+### 3. Quad Compare
+
+- runs 4 preprocessing/transcription branches in one job:
+  - `ENHANCED`
+  - `UNIVERSAL`
+  - `FAR_FIELD`
+  - `MEETING`
+- produces:
+  - `<input_stem>.quad_compare.md`
+- intended as a GPT-ready comparison file for later consolidation
+
+### 4. Language strategy
+
+- `Force CS`
+- `Force EN`
+- `Mixed`
+
+This lets the operator decide whether the model should stay fixed on Czech, fixed on English, or run in autodetect mode.
 
 ## Quick start
 
@@ -64,6 +108,26 @@ Quad Compare mode writes:
 ```
 
 This Markdown contains 4 preprocessing variants (`ENHANCED`, `UNIVERSAL`, `FAR_FIELD`, `MEETING`) aligned into compare chunks for downstream GPT consolidation. `ENHANCED` is used as the primary anchor layer.
+
+## How it works
+
+High-level pipeline:
+
+1. GUI selects input MP3 and output folder
+2. startup preflight checks GPU, CUDA DLLs, model availability, and VRAM suitability
+3. GUI starts an isolated helper subprocess
+4. optional preprocessing runs in its own helper process
+5. `faster-whisper` transcribes using `large-v3` on CUDA
+6. output is written atomically on success
+7. logs and run metadata are preserved for troubleshooting
+
+Key design principles:
+
+- **GPU-first, GPU-only**: this app is intentionally optimized for NVIDIA CUDA workstations
+- **portable delivery**: the build can be copied as a folder to another capable PC
+- **honest runtime feedback**: explicit phases and preflight errors
+- **stability over cleverness**: risky steps are isolated in helper subprocesses
+- **GPT-friendly compare output**: Quad Compare is structured for later prompt-based consolidation
 
 ## Transcript defaults
 
@@ -104,6 +168,7 @@ This creates two RAW outputs in a comparison folder so they can be reviewed side
 - troubleshooting known failures: `docs/TROUBLESHOOTING.md`
 - current state and handoff notes: `docs/HANDOFF.md`
 - provenance and extraction notes: `docs/PROVENANCE.md`
+- release notes: `docs/releases/V01.md`
 - change history: `CHANGELOG.md`
 - next development targets: `ROADMAP.md`
 
@@ -144,7 +209,7 @@ pytest -q
 This produces a portable folder:
 
 ```text
-dist\TranscriptGpuApp\
+dist\TranscriptGpuApp_V01\
 ```
 
 The build bundles:
@@ -155,6 +220,7 @@ The build bundles:
 - bundled `models\large-v3`
 - `README_FIRST.txt`
 - `RUNBOOK_PORTABLE.md`
+- `RELEASE_NOTES_V01.md`
 - `portable-manifest.txt`
 
 Portable validation command:

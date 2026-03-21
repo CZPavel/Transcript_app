@@ -9,9 +9,13 @@ $venvPath = Join-Path $root ".venv-transcribe-build"
 $venvPython = Join-Path $venvPath "Scripts\python.exe"
 $venvPyInstaller = Join-Path $venvPath "Scripts\pyinstaller.exe"
 $distRoot = Join-Path $root "dist\TranscriptGpuApp"
+$releaseDistRoot = Join-Path $root "dist\TranscriptGpuApp_V01"
 $portableReadme = Join-Path $root "docs\README_FIRST.txt"
 $portableRunbook = Join-Path $root "docs\RUNBOOK_PORTABLE.md"
+$releaseNotes = Join-Path $root "docs\releases\V01.md"
 $validatorScript = Join-Path $root "scripts\validate_portable_dist.py"
+$iconScript = Join-Path $root "scripts\generate_app_icon.py"
+$iconOutput = Join-Path $root "assets\app_icon_v01.ico"
 
 if (-not $BundledModelDir) {
     $BundledModelDir = Join-Path $env:USERPROFILE ".cache\faster-whisper-large-v3-direct"
@@ -36,26 +40,54 @@ try {
     }
 
     & $venvPython -m pip install --upgrade pip
-    & $venvPython -m pip install -r requirements-transcribe.txt pyinstaller
+    & $venvPython -m pip install -r requirements-transcribe.txt pyinstaller pillow
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install build dependencies."
+    }
+    & $venvPython $iconScript
+    if ($LASTEXITCODE -ne 0) {
+        throw "Icon generation failed."
+    }
+    if (-not (Test-Path $iconOutput)) {
+        throw "Generated icon missing: $iconOutput"
+    }
     $env:TRANSCRIBE_BUNDLED_MODEL_DIR = $BundledModelDir
+    if (Test-Path $distRoot) {
+        Remove-Item -Recurse -Force $distRoot
+    }
     & $venvPyInstaller --noconfirm --clean transcribe_app.spec
+    if ($LASTEXITCODE -ne 0) {
+        throw "PyInstaller build failed."
+    }
 
     if (-not (Test-Path $distRoot)) {
         throw "Build output missing: $distRoot"
     }
 
-    Copy-Item $portableReadme -Destination (Join-Path $distRoot "README_FIRST.txt") -Force
-    Copy-Item $portableRunbook -Destination (Join-Path $distRoot "RUNBOOK_PORTABLE.md") -Force
+    if (Test-Path $releaseDistRoot) {
+        Remove-Item -Recurse -Force $releaseDistRoot
+    }
+    Copy-Item -Recurse -Force $distRoot $releaseDistRoot
 
-    & $venvPython $validatorScript $distRoot --write-report (Join-Path $distRoot "portable-manifest.txt")
+    Copy-Item $portableReadme -Destination (Join-Path $releaseDistRoot "README_FIRST.txt") -Force
+    Copy-Item $portableRunbook -Destination (Join-Path $releaseDistRoot "RUNBOOK_PORTABLE.md") -Force
+    Copy-Item $releaseNotes -Destination (Join-Path $releaseDistRoot "RELEASE_NOTES_V01.md") -Force
+
+    & $venvPython $validatorScript $releaseDistRoot --write-report (Join-Path $releaseDistRoot "portable-manifest.txt")
     if ($LASTEXITCODE -ne 0) {
         throw "Portable distribution validation failed."
     }
 
+    & (Join-Path $releaseDistRoot "TranscriptGpuApp.exe") --env-report
+    if ($LASTEXITCODE -ne 0) {
+        throw "Portable env-report check failed."
+    }
+
     Write-Host ""
-    Write-Host "Build completed. Output: $distRoot"
+    Write-Host "Build completed. Output: $releaseDistRoot"
     Write-Host "Bundled model: $BundledModelDir"
-    Write-Host "Validation manifest: $(Join-Path $distRoot 'portable-manifest.txt')"
+    Write-Host "Icon: $iconOutput"
+    Write-Host "Validation manifest: $(Join-Path $releaseDistRoot 'portable-manifest.txt')"
 }
 finally {
     Pop-Location

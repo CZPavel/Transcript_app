@@ -6,8 +6,13 @@ Transcript_app is packaged as a **portable Windows folder app**:
 - bundled CUDA/cuDNN DLLs collected from the build environment
 - bundled speech-enhancement asset `std.rnnn`
 - bundled `large-v3` model under `models\large-v3`
+- custom application icon generated from the project PNG source
 
-The entire `dist\TranscriptGpuApp\` folder is intended to be copied as-is to another Windows PC.
+Current release target:
+
+- `dist\TranscriptGpuApp_V01\`
+
+The entire versioned folder is intended to be copied as-is to another Windows PC.
 
 ## Build the portable folder
 
@@ -27,10 +32,11 @@ Optional custom model source:
 Expected output:
 
 ```text
-dist\TranscriptGpuApp\
+dist\TranscriptGpuApp_V01\
   TranscriptGpuApp.exe
   README_FIRST.txt
   RUNBOOK_PORTABLE.md
+  RELEASE_NOTES_V01.md
   portable-manifest.txt
   app\transcribe\assets\std.rnnn
   models\large-v3\model.bin
@@ -39,7 +45,7 @@ dist\TranscriptGpuApp\
 
 ## Copying to another PC
 
-1. Copy the **whole folder** `TranscriptGpuApp`.
+1. Copy the **whole folder** `TranscriptGpuApp_V01`.
 2. Do not move only the `.exe`.
 3. On the target PC, verify:
    - Windows 10/11
@@ -76,3 +82,4 @@ Current thresholds:
 - The app prefers the **bundled portable model** before local cache paths.
 - Helper subprocesses in the frozen build reuse the same `TranscriptGpuApp.exe` with helper flags.
 - Portable distribution artifacts are **not committed** into GitHub; only source, docs, and sample logs are.
+- The V01 build uses a project-specific embedded EXE icon created from the source PNG with square padding.

@@ -91,3 +91,18 @@ Initial standalone extraction of the transcript application from `sound-camera-p
 ### Fixed
 
 - clearer blocking messages for no-GPU, missing CUDA runtime, missing bundled model, and insufficient VRAM scenarios
+
+## [0.2.4] - 2026-03-21
+
+### Added
+
+- V01 portable release notes and versioned deployment docs
+- icon generation script for building a Windows `.ico` from the project PNG source
+- release metadata constants and automated tests for V01 packaging expectations
+
+### Changed
+
+- PyInstaller build now embeds a custom application icon
+- portable build output is now versioned as `TranscriptGpuApp_V01`
+- build pipeline now generates and validates the versioned V01 folder and copies release notes into the bundle
+- README and architecture docs now describe the product purpose, functional modes, runtime principles, and portable usage in more detail

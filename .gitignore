@@ -14,6 +14,7 @@ __pycache__/
 *.mp3
 /build/
 /dist/
+/assets/app_icon_v01.ico
 /.idea/
 /.vscode/
 coverage.xml

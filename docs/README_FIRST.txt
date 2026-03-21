@@ -1,5 +1,5 @@
-Transcript_app portable folder
-==============================
+Transcript_app portable folder (V01)
+====================================
 
 This folder is meant to be copied as a whole.
 Do NOT copy only TranscriptGpuApp.exe without the rest of the files.

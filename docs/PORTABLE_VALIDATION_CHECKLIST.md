@@ -1,6 +1,6 @@
 # Portable Validation Checklist
 
-Use this after building `dist\TranscriptGpuApp\` or after copying the folder to another PC.
+Use this after building `dist\TranscriptGpuApp_V01\` or after copying the folder to another PC.
 
 ## Static file checks
 
