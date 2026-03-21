@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def format_seconds_compact(seconds: float) -> str:
+    value = max(0.0, float(seconds))
+    return f"{value:.1f}"
+
+
+def format_human_duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "unknown"
+    total = max(0, int(round(seconds)))
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours:d}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
+
+
+def format_bytes_human(size_bytes: int) -> str:
+    value = float(max(0, int(size_bytes)))
+    units = ["B", "KB", "MB", "GB", "TB"]
+    idx = 0
+    while value >= 1024.0 and idx < len(units) - 1:
+        value /= 1024.0
+        idx += 1
+    if idx == 0:
+        return f"{int(value)} {units[idx]}"
+    return f"{value:.1f} {units[idx]}"
+
+
+def format_raw_segment_line(start_seconds: float, end_seconds: float, text: str) -> str:
+    start = format_seconds_compact(start_seconds)
+    end = format_seconds_compact(end_seconds)
+    clean_text = (text or "").strip()
+    return f"[{start}-{end}] {clean_text}"
+
+
+def build_output_path(input_path: Path, output_dir: Path) -> Path:
+    return output_dir / f"{input_path.stem}.transcript.raw.large-v3-gpu.txt"
