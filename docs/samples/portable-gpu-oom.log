@@ -1,0 +1,4 @@
+[2026-03-21 16:18:44 run=20260321-161844-ab12cd34 gui-worker] GUI worker started helper PID=10244 output=C:\Output\meeting.transcript.raw.large-v3-gpu.txt
+WARNING: GPU float16 run failed; retrying once with int8_float16 fallback for the same large-v3 model.
+ERROR: CUDA out of memory while loading large-v3.
+Suggested action: close other GPU workloads or move the portable folder to a higher-VRAM GPU.

@@ -18,8 +18,11 @@ def test_request_roundtrip_payload(tmp_path: Path) -> None:
     request = TranscriptionRequest(
         input_path=tmp_path / "Schůzka lock‑in.mp3",
         output_dir=tmp_path / "out",
+        run_mode="quad_compare",
         run_id="run-česky",
         debug_log_path=str(tmp_path / "běh.log"),
+        language_strategy="mixed",
+        language="",
         preprocess_enabled=True,
         preprocess_profile="speech_enhance",
         preprocess_keep_temp=True,
@@ -28,6 +31,19 @@ def test_request_roundtrip_payload(tmp_path: Path) -> None:
     restored = request_from_payload(request_to_payload(request))
 
     assert restored == request
+
+
+def test_request_from_payload_accepts_legacy_triple_compare_alias(tmp_path: Path) -> None:
+    restored = request_from_payload(
+        {
+            "input_path": str(tmp_path / "meeting.mp3"),
+            "output_dir": str(tmp_path / "out"),
+            "run_mode": "triple_compare",
+            "language": "en",
+        }
+    )
+    assert restored.run_mode == "quad_compare"
+    assert restored.language_strategy == "force_en"
 
 
 def test_event_roundtrip_payload(tmp_path: Path) -> None:

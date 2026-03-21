@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .types import RUN_MODE_QUAD_COMPARE, RUN_MODE_SINGLE_RAW, RUN_MODE_TRIPLE_COMPARE
+
 
 def format_seconds_compact(seconds: float) -> str:
     value = max(0.0, float(seconds))
@@ -17,6 +19,15 @@ def format_human_duration(seconds: float | None) -> str:
     if hours > 0:
         return f"{hours:d}:{minutes:02d}:{secs:02d}"
     return f"{minutes:02d}:{secs:02d}"
+
+
+def format_seconds_markdown_timestamp(seconds: float) -> str:
+    value = max(0.0, float(seconds))
+    total_ms = int(round(value * 1000.0))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}.{ms:03d}"
 
 
 def format_bytes_human(size_bytes: int) -> str:
@@ -40,3 +51,13 @@ def format_raw_segment_line(start_seconds: float, end_seconds: float, text: str)
 
 def build_output_path(input_path: Path, output_dir: Path) -> Path:
     return output_dir / f"{input_path.stem}.transcript.raw.large-v3-gpu.txt"
+
+
+def build_quad_compare_output_path(input_path: Path, output_dir: Path) -> Path:
+    return output_dir / f"{input_path.stem}.quad_compare.md"
+
+
+def build_primary_output_path(input_path: Path, output_dir: Path, run_mode: str = RUN_MODE_SINGLE_RAW) -> Path:
+    if run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
+        return build_quad_compare_output_path(input_path, output_dir)
+    return build_output_path(input_path, output_dir)

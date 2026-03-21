@@ -14,6 +14,7 @@ from typing import Callable
 import av
 
 from .debug_utils import append_debug_log, build_python_subprocess_env, ensure_utf8_stdio
+from .preprocess_profiles import get_preprocess_profile
 from .runtime_paths import ffmpeg_escape_filter_path, resolve_arnndn_model_asset
 from .types import (
     PREPROCESS_PROFILE_OFF,
@@ -32,28 +33,27 @@ def build_preprocess_plan(
     if not enabled or profile == PREPROCESS_PROFILE_OFF:
         return PreprocessPlan(enabled=False, profile=PREPROCESS_PROFILE_OFF)
 
-    if profile != PREPROCESS_PROFILE_SPEECH_ENHANCE:
-        raise ValueError(f"Unsupported preprocessing profile: {profile}")
+    profile_def = get_preprocess_profile(profile)
 
-    chain_parts = ["highpass=f=120"]
+    chain_parts = list(profile_def.pre_filters)
     degraded = False
     arnndn_path = arnndn_model_path or resolve_arnndn_model_asset()
-    if arnndn_path is not None and arnndn_path.exists():
+    if profile_def.arnndn_mix is not None and arnndn_path is not None and arnndn_path.exists():
         escaped = ffmpeg_escape_filter_path(arnndn_path)
-        chain_parts.append(f"arnndn=m={escaped}:mix=1")
+        chain_parts.append(f"arnndn=m={escaped}:mix={profile_def.arnndn_mix:.2f}")
         used_arnndn = True
         arnndn_path_str = str(arnndn_path.resolve())
     else:
         used_arnndn = False
         arnndn_path_str = ""
-        degraded = True
-    chain_parts.append("speechnorm=e=6.25:r=0.00001:l=1")
+        degraded = profile_def.arnndn_mix is not None
+    chain_parts.extend(profile_def.post_filters)
     effective_chain = ",".join(chain_parts)
 
     return PreprocessPlan(
         enabled=True,
         profile=profile,
-        filter_chain="highpass=f=120,arnndn(...),speechnorm=e=6.25:r=0.00001:l=1",
+        filter_chain=profile_def.filter_chain_template,
         effective_filter_chain=effective_chain,
         arnndn_model_path=arnndn_path_str,
         used_arnndn=used_arnndn,

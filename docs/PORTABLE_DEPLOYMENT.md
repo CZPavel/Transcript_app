@@ -1,0 +1,78 @@
+# Portable Deployment
+
+Transcript_app is packaged as a **portable Windows folder app**:
+
+- `TranscriptGpuApp.exe`
+- bundled CUDA/cuDNN DLLs collected from the build environment
+- bundled speech-enhancement asset `std.rnnn`
+- bundled `large-v3` model under `models\large-v3`
+
+The entire `dist\TranscriptGpuApp\` folder is intended to be copied as-is to another Windows PC.
+
+## Build the portable folder
+
+```powershell
+cd C:\VS_CODE_PROJECTS\Transcript_app
+.\scripts\build_transcribe_app.ps1
+```
+
+Optional custom model source:
+
+```powershell
+.\scripts\build_transcribe_app.ps1 -BundledModelDir C:\path\to\faster-whisper-large-v3-direct
+```
+
+## Resulting folder layout
+
+Expected output:
+
+```text
+dist\TranscriptGpuApp\
+  TranscriptGpuApp.exe
+  README_FIRST.txt
+  RUNBOOK_PORTABLE.md
+  portable-manifest.txt
+  app\transcribe\assets\std.rnnn
+  models\large-v3\model.bin
+  ...
+```
+
+## Copying to another PC
+
+1. Copy the **whole folder** `TranscriptGpuApp`.
+2. Do not move only the `.exe`.
+3. On the target PC, verify:
+   - Windows 10/11
+   - NVIDIA GPU with CUDA support
+   - enough VRAM for `large-v3`
+4. Run:
+
+```powershell
+.\TranscriptGpuApp.exe --env-report
+```
+
+If the preflight is ready, start the GUI normally:
+
+```powershell
+.\TranscriptGpuApp.exe
+```
+
+## GPU/VRAM policy
+
+This app is **GPU-only**.
+
+- no NVIDIA CUDA GPU -> Start is blocked
+- missing CUDA/cuDNN runtime -> Start is blocked
+- missing bundled model in frozen mode -> Start is blocked
+- clearly insufficient VRAM -> Start is blocked
+
+Current thresholds:
+
+- hard minimum: **8000 MB VRAM**
+- recommended: **10000 MB VRAM**
+
+## Notes
+
+- The app prefers the **bundled portable model** before local cache paths.
+- Helper subprocesses in the frozen build reuse the same `TranscriptGpuApp.exe` with helper flags.
+- Portable distribution artifacts are **not committed** into GitHub; only source, docs, and sample logs are.

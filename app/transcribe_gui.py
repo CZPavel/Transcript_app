@@ -12,18 +12,47 @@ import uuid
 
 from app.transcribe.audio import probe_audio_metadata
 from app.transcribe.debug_utils import summarize_error_for_ui
-from app.transcribe.env import inspect_runtime_environment
-from app.transcribe.formatting import build_output_path, format_bytes_human, format_human_duration
+from app.transcribe.env import (
+    build_environment_report_lines,
+    build_not_ready_user_message,
+    inspect_runtime_environment,
+)
+from app.transcribe.formatting import build_primary_output_path, format_bytes_human, format_human_duration
 from app.transcribe.gui_worker import GuiTranscriptionWorker
-from app.transcribe.types import EnvironmentCheck, TranscriptionEvent, TranscriptionRequest
+from app.transcribe.types import (
+    DEFAULT_BEAM_SIZE,
+    DEFAULT_CONDITION_ON_PREVIOUS_TEXT,
+    DEFAULT_LANGUAGE_STRATEGY,
+    DEFAULT_VAD_FILTER,
+    DEFAULT_WORD_TIMESTAMPS,
+    EnvironmentCheck,
+    LANGUAGE_STRATEGY_FORCE_CS,
+    LANGUAGE_STRATEGY_FORCE_EN,
+    LANGUAGE_STRATEGY_MIXED,
+    PREPROCESS_PROFILE_OFF,
+    PREPROCESS_PROFILE_SPEECH_ENHANCE,
+    RUN_MODE_QUAD_COMPARE,
+    RUN_MODE_SINGLE_RAW,
+    RUN_MODE_TRIPLE_COMPARE,
+    TranscriptionEvent,
+    TranscriptionRequest,
+    language_strategy_label,
+)
+
+GUI_MODE_RAW = "raw"
+GUI_MODE_ENHANCED = "enhanced"
+GUI_MODE_QUAD_COMPARE = "quad_compare"
+GUI_LANGUAGE_FORCE_CS = "Force CS"
+GUI_LANGUAGE_FORCE_EN = "Force EN"
+GUI_LANGUAGE_MIXED = "Mixed"
 
 
 class TranscriptGpuApp(tk.Tk):
     def __init__(self, *, startup_check: bool = True) -> None:
         super().__init__()
         self.title("MP3 GPU Transcript (Whisper large-v3)")
-        self.geometry("1080x820")
-        self.minsize(960, 720)
+        self.geometry("1280x760")
+        self.minsize(1080, 700)
 
         self.event_queue: queue.Queue = queue.Queue()
         self.worker: GuiTranscriptionWorker | None = None
@@ -35,6 +64,7 @@ class TranscriptGpuApp(tk.Tk):
         self._current_run_log_path: Path | None = None
 
         self._init_vars()
+        self._bind_profile_refresh()
         self._build_layout()
         self._set_fixed_profile_info()
         self._set_status("Ready.")
@@ -63,6 +93,7 @@ class TranscriptGpuApp(tk.Tk):
         self.var_run_id = tk.StringVar(value="-")
         self.var_run_log = tk.StringVar(value="-")
         self.var_last_error = tk.StringVar(value="-")
+        self.var_language_runtime = tk.StringVar(value="Force CS / detected: -")
         self.var_spacer = tk.StringVar(value="")
         self.var_segments = tk.StringVar(value="Segments: 0")
         self.var_runtime_mode = tk.StringVar(value="Mode: cuda/float16")
@@ -70,8 +101,15 @@ class TranscriptGpuApp(tk.Tk):
         self.var_model_state = tk.StringVar(value="Model: not loaded")
         self.var_preprocess_state = tk.StringVar(value="Preprocess: disabled")
         self.var_elapsed = tk.StringVar(value="Phase elapsed: 00:00")
-        self.var_speech_enhance = tk.BooleanVar(value=False)
+        self.var_processing_mode = tk.StringVar(value=GUI_MODE_RAW)
         self.var_keep_temp = tk.BooleanVar(value=False)
+        self.var_show_advanced = tk.BooleanVar(value=False)
+        self.var_language_strategy = tk.StringVar(value=language_strategy_label(DEFAULT_LANGUAGE_STRATEGY))
+        self.var_beam_size = tk.StringVar(value=str(DEFAULT_BEAM_SIZE))
+        self.var_vad_filter = tk.BooleanVar(value=DEFAULT_VAD_FILTER)
+        self.var_word_timestamps = tk.BooleanVar(value=DEFAULT_WORD_TIMESTAMPS)
+        self.var_condition_prev_text = tk.BooleanVar(value=DEFAULT_CONDITION_ON_PREVIOUS_TEXT)
+        self.var_mode_description = tk.StringVar(value="")
 
     def _build_layout(self) -> None:
         root = ttk.Frame(self, padding=10)
@@ -95,26 +133,117 @@ class TranscriptGpuApp(tk.Tk):
         self.btn_browse_output = ttk.Button(frm_job, text="Browse...", command=self._browse_output_dir)
         self.btn_browse_output.grid(row=1, column=2, sticky="w", padx=4, pady=4)
 
-        frm_options = ttk.LabelFrame(root, text="Options", padding=10)
-        frm_options.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        frm_options.columnconfigure(1, weight=1)
-        self.chk_speech = ttk.Checkbutton(
-            frm_options,
-            text="Speech enhancement (better for noisy / distant speech)",
-            variable=self.var_speech_enhance,
+        frm_config = ttk.Frame(root)
+        frm_config.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        frm_config.columnconfigure(0, weight=1)
+        frm_config.columnconfigure(1, weight=1)
+
+        frm_mode = ttk.LabelFrame(frm_config, text="Processing mode", padding=10)
+        frm_mode.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        frm_mode.columnconfigure(0, weight=1)
+        self.rad_mode_raw = ttk.Radiobutton(
+            frm_mode,
+            text="Raw transcript",
+            variable=self.var_processing_mode,
+            value=GUI_MODE_RAW,
+            command=self._update_processing_mode_ui,
         )
-        self.chk_speech.grid(row=0, column=0, columnspan=2, sticky="w", padx=4, pady=2)
+        self.rad_mode_raw.grid(row=0, column=0, sticky="w", padx=4, pady=2)
+        self.rad_mode_enhanced = ttk.Radiobutton(
+            frm_mode,
+            text="Speech enhancement",
+            variable=self.var_processing_mode,
+            value=GUI_MODE_ENHANCED,
+            command=self._update_processing_mode_ui,
+        )
+        self.rad_mode_enhanced.grid(row=0, column=1, sticky="w", padx=4, pady=2)
+        self.rad_mode_quad = ttk.Radiobutton(
+            frm_mode,
+            text="Quad Compare",
+            variable=self.var_processing_mode,
+            value=GUI_MODE_QUAD_COMPARE,
+            command=self._update_processing_mode_ui,
+        )
+        self.rad_mode_quad.grid(row=0, column=2, sticky="w", padx=4, pady=2)
         ttk.Label(
-            frm_options,
-            text="Uses highpass -> arnndn -> speechnorm; may slightly change clean audio.",
+            frm_mode,
+            textvariable=self.var_mode_description,
             foreground="#555",
-        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=24, pady=(0, 4))
+            wraplength=500,
+            justify=tk.LEFT,
+        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=4, pady=(2, 6))
         self.chk_keep_temp = ttk.Checkbutton(
-            frm_options,
-            text="Keep temp enhanced WAV (debug)",
+            frm_mode,
+            text="Keep temp enhanced WAV files (debug)",
             variable=self.var_keep_temp,
         )
-        self.chk_keep_temp.grid(row=2, column=0, columnspan=2, sticky="w", padx=4, pady=2)
+        self.chk_keep_temp.grid(row=2, column=0, columnspan=3, sticky="w", padx=4, pady=2)
+
+        frm_tuning = ttk.LabelFrame(frm_config, text="Transcript tuning", padding=10)
+        frm_tuning.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        frm_tuning.columnconfigure(0, weight=1)
+        frm_lang = ttk.Frame(frm_tuning)
+        frm_lang.grid(row=0, column=0, sticky="ew", padx=4, pady=(0, 6))
+        frm_lang.columnconfigure(1, weight=1)
+        ttk.Label(frm_lang, text="Language strategy").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        self.cmb_language_strategy = ttk.Combobox(
+            frm_lang,
+            state="readonly",
+            values=(GUI_LANGUAGE_FORCE_CS, GUI_LANGUAGE_FORCE_EN, GUI_LANGUAGE_MIXED),
+            textvariable=self.var_language_strategy,
+            width=16,
+        )
+        self.cmb_language_strategy.grid(row=0, column=1, sticky="w")
+        self.chk_show_advanced = ttk.Checkbutton(
+            frm_tuning,
+            text="Show advanced transcript settings",
+            variable=self.var_show_advanced,
+            command=self._toggle_advanced_settings,
+        )
+        self.chk_show_advanced.grid(row=1, column=0, sticky="w", padx=4, pady=(0, 6))
+
+        self.frm_advanced = ttk.Frame(frm_tuning)
+        self.frm_advanced.grid(row=2, column=0, sticky="ew")
+        for idx in range(4):
+            self.frm_advanced.columnconfigure(idx, weight=1 if idx in {1, 2, 3} else 0)
+
+        ttk.Label(self.frm_advanced, text="Beam size").grid(row=0, column=0, sticky="w", padx=4, pady=2)
+        self.spn_beam_size = ttk.Spinbox(
+            self.frm_advanced,
+            from_=1,
+            to=10,
+            increment=1,
+            textvariable=self.var_beam_size,
+            width=6,
+        )
+        self.spn_beam_size.grid(row=0, column=1, sticky="w", padx=4, pady=2)
+        self.chk_vad = ttk.Checkbutton(
+            self.frm_advanced,
+            text="VAD filter",
+            variable=self.var_vad_filter,
+        )
+        self.chk_vad.grid(row=0, column=2, sticky="w", padx=4, pady=2)
+        self.chk_word_timestamps = ttk.Checkbutton(
+            self.frm_advanced,
+            text="Word timestamps",
+            variable=self.var_word_timestamps,
+        )
+        self.chk_word_timestamps.grid(row=0, column=3, sticky="w", padx=4, pady=2)
+
+        self.chk_condition_prev = ttk.Checkbutton(
+            self.frm_advanced,
+            text="Condition on previous text",
+            variable=self.var_condition_prev_text,
+        )
+        self.chk_condition_prev.grid(row=1, column=0, columnspan=2, sticky="w", padx=4, pady=2)
+        ttk.Label(
+            self.frm_advanced,
+            text="Quality-first default: beam=7. Recommended OFF for previous-text conditioning on long Czech meetings.",
+            foreground="#555",
+        ).grid(row=1, column=2, columnspan=2, sticky="w", padx=4, pady=2)
+
+        self._toggle_advanced_settings()
+        self._update_processing_mode_ui()
 
         frm_info = ttk.LabelFrame(root, text="Input + runtime info", padding=10)
         frm_info.grid(row=2, column=0, sticky="ew", pady=(0, 8))
@@ -129,9 +258,9 @@ class TranscriptGpuApp(tk.Tk):
             ("Run ID", self.var_run_id, "Run log", self.var_run_log),
             ("Phase", self.var_phase, "Elapsed", self.var_elapsed),
             ("Model", self.var_model_state, "Preprocess", self.var_preprocess_state),
-            ("Last error", self.var_last_error, "Mode", self.var_runtime_mode),
-            ("Progress", self.var_progress, "ETA", self.var_eta),
-            ("Segments", self.var_segments, "", self.var_spacer),
+            ("Last error", self.var_last_error, "Language", self.var_language_runtime),
+            ("Progress", self.var_progress, "Mode", self.var_runtime_mode),
+            ("Segments", self.var_segments, "ETA", self.var_eta),
         ]
         for row_idx, (l1, v1, l2, v2) in enumerate(info_rows):
             ttk.Label(frm_info, text=l1).grid(row=row_idx, column=0, sticky="w", padx=4, pady=2)
@@ -143,7 +272,7 @@ class TranscriptGpuApp(tk.Tk):
         frm_runtime = ttk.LabelFrame(root, text="Control", padding=10)
         frm_runtime.grid(row=3, column=0, sticky="ew", pady=(0, 8))
         frm_runtime.columnconfigure(3, weight=1)
-        self.btn_start = ttk.Button(frm_runtime, text="Start", command=self._start)
+        self.btn_start = ttk.Button(frm_runtime, text="Start", command=self._start, state=tk.DISABLED)
         self.btn_start.grid(row=0, column=0, sticky="w", padx=4, pady=4)
         self.btn_stop = ttk.Button(frm_runtime, text="Stop", command=self._stop, state=tk.DISABLED)
         self.btn_stop.grid(row=0, column=1, sticky="w", padx=4, pady=4)
@@ -165,9 +294,76 @@ class TranscriptGpuApp(tk.Tk):
         ttk.Label(status, text="Status:").pack(side=tk.LEFT)
         ttk.Label(status, textvariable=self.var_status).pack(side=tk.LEFT, padx=6)
 
+    def _bind_profile_refresh(self) -> None:
+        for variable in (
+            self.var_beam_size,
+            self.var_vad_filter,
+            self.var_word_timestamps,
+            self.var_condition_prev_text,
+            self.var_processing_mode,
+            self.var_language_strategy,
+        ):
+            variable.trace_add("write", lambda *_args: (self._set_fixed_profile_info(), self._refresh_output_target()))
+
+    def _current_language_strategy(self) -> str:
+        selection = self.var_language_strategy.get()
+        if selection == GUI_LANGUAGE_FORCE_EN:
+            return LANGUAGE_STRATEGY_FORCE_EN
+        if selection == GUI_LANGUAGE_MIXED:
+            return LANGUAGE_STRATEGY_MIXED
+        return LANGUAGE_STRATEGY_FORCE_CS
+
+    def _current_request_mode(self) -> tuple[str, bool, str]:
+        mode = self.var_processing_mode.get()
+        if mode == GUI_MODE_QUAD_COMPARE:
+            return RUN_MODE_QUAD_COMPARE, False, PREPROCESS_PROFILE_OFF
+        if mode == GUI_MODE_ENHANCED:
+            return RUN_MODE_SINGLE_RAW, True, PREPROCESS_PROFILE_SPEECH_ENHANCE
+        return RUN_MODE_SINGLE_RAW, False, PREPROCESS_PROFILE_OFF
+
     def _set_fixed_profile_info(self) -> None:
-        self.var_profile.set("Whisper large-v3 / faster-whisper / language=cs")
+        run_mode, preprocess_enabled, _preprocess_profile = self._current_request_mode()
+        language_strategy = self._current_language_strategy()
+        cond_text = "on" if self.var_condition_prev_text.get() else "off"
+        vad_text = "on" if self.var_vad_filter.get() else "off"
+        words_text = "on" if self.var_word_timestamps.get() else "off"
+        mode_label = "Quad Compare" if run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE} else (
+            "Speech enhancement" if preprocess_enabled else "Raw transcript"
+        )
+        self.var_profile.set(
+            f"{mode_label} / Whisper large-v3 / faster-whisper / lang={language_strategy_label(language_strategy)} / beam={self.var_beam_size.get()} / "
+            f"vad={vad_text} / words={words_text} / prev_text={cond_text}"
+        )
+        if self.var_language_runtime.get().endswith("detected: -"):
+            self.var_language_runtime.set(f"{language_strategy_label(language_strategy)} / detected: -")
         self.var_runtime_mode.set("Mode: cuda/float16 (fallback int8_float16)")
+
+    def _toggle_advanced_settings(self) -> None:
+        if self.var_show_advanced.get():
+            self.frm_advanced.grid()
+        else:
+            self.frm_advanced.grid_remove()
+        self._set_fixed_profile_info()
+
+    def _update_processing_mode_ui(self) -> None:
+        mode = self.var_processing_mode.get()
+        if mode == GUI_MODE_QUAD_COMPARE:
+            self.var_mode_description.set(
+                "Runs 4 preprocessing profiles, 4 transcriptions, and produces one GPT-ready Markdown compare output. "
+                "Enhanced is used as the primary anchor for chunk alignment."
+            )
+            self.chk_keep_temp.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
+        elif mode == GUI_MODE_ENHANCED:
+            self.var_mode_description.set(
+                "Single enhanced run using the existing speech enhancement profile before transcription."
+            )
+            self.chk_keep_temp.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
+        else:
+            self.var_mode_description.set(
+                "Single direct transcription from the source MP3 without preprocessing."
+            )
+            self.chk_keep_temp.configure(state=tk.DISABLED if self.worker is None else tk.DISABLED)
+        self._set_fixed_profile_info()
 
     def _set_status(self, text: str) -> None:
         self.var_status.set(text)
@@ -251,12 +447,14 @@ class TranscriptGpuApp(tk.Tk):
         if not input_raw or not output_raw:
             self.var_output_file.set("-")
             return
-        self.var_output_file.set(str(build_output_path(Path(input_raw), Path(output_raw))))
+        run_mode, _preprocess_enabled, _preprocess_profile = self._current_request_mode()
+        self.var_output_file.set(str(build_primary_output_path(Path(input_raw), Path(output_raw), run_mode)))
 
     def _kickoff_startup_check(self) -> None:
         if self._startup_check_running or self.worker is not None:
             return
         self._startup_check_running = True
+        self._refresh_start_button_state()
         self._append_log("Running startup GPU environment check...")
         self._set_status("Checking GPU environment...")
         thread = threading.Thread(target=self._run_startup_check, daemon=True)
@@ -272,12 +470,32 @@ class TranscriptGpuApp(tk.Tk):
             self.event_queue.put_nowait(TranscriptionEvent(kind="startup-check-finished"))
 
     def _build_request(self) -> TranscriptionRequest:
+        try:
+            beam_size = int(self.var_beam_size.get().strip())
+        except ValueError as exc:
+            raise ValueError("Beam size must be a whole number.") from exc
+        run_mode, preprocess_enabled, preprocess_profile = self._current_request_mode()
+        language_strategy = self._current_language_strategy()
+        language_value = "cs"
+        if language_strategy == LANGUAGE_STRATEGY_FORCE_EN:
+            language_value = "en"
+        elif language_strategy == LANGUAGE_STRATEGY_MIXED:
+            language_value = ""
         request = TranscriptionRequest(
             input_path=Path(self.var_input.get().strip()).resolve(),
             output_dir=Path(self.var_output_dir.get().strip()).resolve(),
-            preprocess_enabled=bool(self.var_speech_enhance.get()),
-            preprocess_profile="speech_enhance" if self.var_speech_enhance.get() else "off",
-            preprocess_keep_temp=bool(self.var_keep_temp.get()),
+            run_mode=run_mode,
+            language=language_value,
+            language_strategy=language_strategy,
+            beam_size=beam_size,
+            vad_filter=bool(self.var_vad_filter.get()),
+            word_timestamps=bool(self.var_word_timestamps.get()),
+            condition_on_previous_text=bool(self.var_condition_prev_text.get()),
+            preprocess_enabled=preprocess_enabled,
+            preprocess_profile=preprocess_profile,
+            preprocess_keep_temp=bool(self.var_keep_temp.get())
+            if preprocess_enabled or run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}
+            else False,
         )
         request.validate()
         return request
@@ -289,10 +507,34 @@ class TranscriptGpuApp(tk.Tk):
         self.btn_browse_input.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.btn_browse_output.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.btn_recheck.configure(state=tk.DISABLED if running else tk.NORMAL)
-        self.chk_speech.configure(state=tk.DISABLED if running else tk.NORMAL)
-        self.chk_keep_temp.configure(state=tk.DISABLED if running else tk.NORMAL)
-        self.btn_start.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.rad_mode_raw.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.rad_mode_enhanced.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.rad_mode_quad.configure(state=tk.DISABLED if running else tk.NORMAL)
+        if running:
+            self.chk_keep_temp.configure(state=tk.DISABLED)
+        else:
+            self._update_processing_mode_ui()
+        self.chk_show_advanced.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.cmb_language_strategy.configure(state=tk.DISABLED if running else "readonly")
+        self.spn_beam_size.configure(state="disabled" if running else "normal")
+        self.chk_vad.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.chk_word_timestamps.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.chk_condition_prev.configure(state=tk.DISABLED if running else tk.NORMAL)
+        if running:
+            self.btn_start.configure(state=tk.DISABLED)
+        else:
+            self._refresh_start_button_state()
         self.btn_stop.configure(state=tk.NORMAL if running else tk.DISABLED)
+
+    def _refresh_start_button_state(self) -> None:
+        if self.worker is not None or self._startup_check_running:
+            self.btn_start.configure(state=tk.DISABLED)
+            return
+        environment = self._last_environment
+        if environment is None or not environment.ready:
+            self.btn_start.configure(state=tk.DISABLED)
+            return
+        self.btn_start.configure(state=tk.NORMAL)
 
     def _set_progress_indeterminate(self, enabled: bool) -> None:
         if enabled == self._progress_indeterminate:
@@ -310,6 +552,19 @@ class TranscriptGpuApp(tk.Tk):
         if self.worker is not None:
             self._set_status("A transcription job is already running.")
             return
+        if self._last_environment is None:
+            self._set_status("Run GPU environment check first.")
+            messagebox.showerror(
+                "GPU preflight required",
+                "Transcript_app must complete the GPU environment check before starting.\n\n"
+                "Click 'Re-check GPU env' and wait for a READY status.",
+            )
+            return
+        if not self._last_environment.ready:
+            self._set_status("GPU environment not ready.")
+            self.var_last_error.set(summarize_error_for_ui("; ".join(self._last_environment.errors)))
+            messagebox.showerror("GPU environment not ready", build_not_ready_user_message(self._last_environment))
+            return
         try:
             request = self._build_request()
         except Exception as exc:
@@ -325,12 +580,17 @@ class TranscriptGpuApp(tk.Tk):
         self.var_progress.set("Progress: 0.0s / -")
         self.var_phase.set("Phase: validating")
         self.var_model_state.set("Model: waiting to load")
-        self.var_preprocess_state.set(
-            "Preprocess: pending" if request.preprocess_enabled else "Preprocess: disabled"
-        )
+        if request.run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
+            self.var_preprocess_state.set("Preprocess: Quad Compare pending")
+        else:
+            self.var_preprocess_state.set(
+                "Preprocess: pending" if request.preprocess_enabled else "Preprocess: disabled"
+            )
         self.var_elapsed.set("Phase elapsed: 00:00")
         self.var_runtime_mode.set("Mode: cuda/float16 (fallback int8_float16)")
         self.var_last_error.set("-")
+        self.var_language_runtime.set(f"{language_strategy_label(request.language_strategy)} / detected: -")
+        self._set_fixed_profile_info()
         self._refresh_output_target()
         run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
         run_log_path = Path(tempfile.gettempdir()) / f"transcribe-run-{run_id}.log"
@@ -340,8 +600,24 @@ class TranscriptGpuApp(tk.Tk):
         self.var_run_id.set(run_id)
         self.var_run_log.set(str(run_log_path))
         self._append_log(f"Starting transcription for: {request.input_path}")
-        self._append_log(f"Output path: {build_output_path(request.input_path, request.output_dir)}")
-        if request.preprocess_enabled:
+        self._append_log(
+            f"Output path: {build_primary_output_path(request.input_path, request.output_dir, request.run_mode)}"
+        )
+        self._append_log(f"Run mode: {request.run_mode}")
+        self._append_log(
+            "Transcript settings: "
+            f"beam_size={request.beam_size}, "
+            f"vad_filter={request.vad_filter}, "
+            f"word_timestamps={request.word_timestamps}, "
+            f"condition_on_previous_text={request.condition_on_previous_text}"
+        )
+        self._append_log(
+            f"Language strategy: {language_strategy_label(request.language_strategy)} "
+            f"(runtime={request.effective_language() or 'auto'})"
+        )
+        if request.run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
+            self._append_log("Quad Compare enabled.")
+        elif request.preprocess_enabled:
             self._append_log("Speech enhancement enabled.")
         else:
             self._append_log("Speech enhancement disabled.")
@@ -362,11 +638,16 @@ class TranscriptGpuApp(tk.Tk):
         status = "READY" if env.ready else "NOT READY"
         gpu = env.gpu_name or "NVIDIA GPU not detected"
         driver = f" driver={env.gpu_driver}" if env.gpu_driver else ""
-        self.var_environment.set(f"{status} | Python {env.python_version}")
-        self.var_gpu.set(f"{gpu}{driver}")
-        self._append_log(f"Environment status: {status}")
-        if env.visible_dlls:
-            self._append_log(f"Visible CUDA DLLs: {', '.join(Path(p).name for p in env.visible_dlls)}")
+        vram_text = f" | VRAM={env.gpu_memory_total_mb} MB" if env.gpu_memory_total_mb is not None else ""
+        self.var_environment.set(
+            f"{status} | Python {env.python_version} | model={env.model_source_kind or 'unknown'}"
+        )
+        self.var_gpu.set(f"{gpu}{driver}{vram_text}")
+        self.var_last_error.set(summarize_error_for_ui("; ".join(env.errors)) if env.errors else "-")
+        for line in build_environment_report_lines(env):
+            if line.startswith("Errors:") or line.startswith("Warnings:"):
+                continue
+            self._append_log(line)
         for warning in env.warnings:
             self._append_log(f"WARNING: {warning}")
         for error in env.errors:
@@ -375,6 +656,7 @@ class TranscriptGpuApp(tk.Tk):
             self._set_status("GPU environment ready.")
         else:
             self._set_status("GPU environment not ready.")
+        self._refresh_start_button_state()
 
     def _handle_progress(self, event: TranscriptionEvent) -> None:
         progress = event.progress
@@ -430,11 +712,20 @@ class TranscriptGpuApp(tk.Tk):
             return
         if event.kind == "startup-check-finished":
             self._startup_check_running = False
+            self._refresh_start_button_state()
             return
         if event.kind == "completed":
             if event.progress:
                 self._handle_progress(event)
             self._append_log(event.message or "Completed.")
+            if event.extra:
+                detected_language = event.extra.get("detected_language", "").strip()
+                strategy = event.extra.get("language_strategy", "").strip() or self.var_language_strategy.get()
+                details = detected_language or "-"
+                detected_languages = event.extra.get("detected_languages", "").strip()
+                if detected_languages:
+                    details = detected_languages
+                self.var_language_runtime.set(f"{strategy} / detected: {details}")
             if event.output_path is not None:
                 self.var_output_file.set(str(event.output_path))
             self._set_status("Transcription completed.")
@@ -467,6 +758,7 @@ class TranscriptGpuApp(tk.Tk):
         self.worker = None
         self._current_run_log_path = None
         self._set_controls_running(False)
+        self._refresh_start_button_state()
 
     def _on_close(self) -> None:
         if self.worker is not None:

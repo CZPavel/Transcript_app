@@ -1,0 +1,6 @@
+Environment status: READY
+Python: 3.11.11
+Portable root: C:\Portable\TranscriptGpuApp
+GPU: NVIDIA RTX A5000 Laptop GPU | driver=573.91 | VRAM=16384 MB
+Model source: bundled_portable | C:\Portable\TranscriptGpuApp\models\large-v3
+CUDA DLLs: cublas64_12.dll, cudnn64_9.dll, cudart64_12.dll

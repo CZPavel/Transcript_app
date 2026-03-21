@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .env import REQUIRED_DLLS
+
+
+@dataclass(slots=True)
+class PortableDistributionReport:
+    dist_root: Path
+    exe_path: Path
+    model_dir: Path
+    asset_path: Path
+    helper_mode: str
+    found_dlls: dict[str, str] = field(default_factory=dict)
+    missing_items: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    env_report: dict[str, object] | None = None
+
+    @property
+    def ready(self) -> bool:
+        return not self.missing_items
+
+
+def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = False) -> PortableDistributionReport:
+    dist_root = dist_root.resolve()
+    exe_path = dist_root / "TranscriptGpuApp.exe"
+    model_candidates = [
+        dist_root / "models" / "large-v3",
+        dist_root / "_internal" / "models" / "large-v3",
+    ]
+    asset_candidates = [
+        dist_root / "app" / "transcribe" / "assets" / "std.rnnn",
+        dist_root / "_internal" / "app" / "transcribe" / "assets" / "std.rnnn",
+    ]
+    model_dir = next((path for path in model_candidates if (path / "model.bin").exists()), model_candidates[0])
+    asset_path = next((path for path in asset_candidates if path.exists()), asset_candidates[0])
+    report = PortableDistributionReport(
+        dist_root=dist_root,
+        exe_path=exe_path,
+        model_dir=model_dir,
+        asset_path=asset_path,
+        helper_mode="same-exe --worker-helper/--preprocess-helper",
+    )
+
+    if not exe_path.exists():
+        report.missing_items.append("TranscriptGpuApp.exe")
+    if not (model_dir / "model.bin").exists():
+        report.missing_items.append("models/large-v3/model.bin")
+    if not asset_path.exists():
+        report.missing_items.append("app/transcribe/assets/std.rnnn")
+
+    for dll_name in REQUIRED_DLLS:
+        hit = next((path for path in dist_root.rglob(dll_name)), None)
+        if hit is None:
+            report.missing_items.append(dll_name)
+        else:
+            report.found_dlls[dll_name] = str(hit.resolve())
+
+    if run_env_report and exe_path.exists():
+        try:
+            result = subprocess.run(
+                [str(exe_path), "--env-report", "--json"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+                cwd=str(dist_root),
+            )
+            if result.stdout.strip():
+                report.env_report = json.loads(result.stdout)
+            if result.returncode not in {0, 2}:
+                report.warnings.append(
+                    f"Portable env report returned unexpected exit code {result.returncode}: {result.stderr.strip()}"
+                )
+        except Exception as exc:
+            report.warnings.append(f"Failed to run portable env report: {exc}")
+    return report
+
+
+def render_portable_distribution_report(report: PortableDistributionReport) -> str:
+    lines = [
+        "# Portable Distribution Validation",
+        f"Dist root: {report.dist_root}",
+        f"Executable: {report.exe_path}",
+        f"Bundled model: {report.model_dir}",
+        f"ARNNDN asset: {report.asset_path}",
+        f"Helper entry mode: {report.helper_mode}",
+        "",
+        "## CUDA DLLs",
+    ]
+    if report.found_dlls:
+        for dll_name, dll_path in sorted(report.found_dlls.items()):
+            lines.append(f"- {dll_name}: {dll_path}")
+    else:
+        lines.append("- none found")
+    lines.extend(["", "## Missing items"])
+    if report.missing_items:
+        lines.extend(f"- {item}" for item in report.missing_items)
+    else:
+        lines.append("- none")
+    if report.warnings:
+        lines.extend(["", "## Warnings"])
+        lines.extend(f"- {item}" for item in report.warnings)
+    if report.env_report is not None:
+        lines.extend(
+            [
+                "",
+                "## Embedded env report",
+                json.dumps(report.env_report, ensure_ascii=False, indent=2),
+            ]
+        )
+    lines.extend(["", f"Ready: {'YES' if report.ready else 'NO'}"])
+    return "\n".join(lines) + "\n"
+
+
+def portable_validation_exit_code(report: PortableDistributionReport) -> int:
+    return 0 if report.ready else 2
+
+
+if __name__ == "__main__":
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.cwd()
+    validation = inspect_portable_distribution(target, run_env_report=True)
+    print(render_portable_distribution_report(validation))
+    raise SystemExit(portable_validation_exit_code(validation))

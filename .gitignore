@@ -19,4 +19,4 @@ __pycache__/
 coverage.xml
 htmlcov/
 *.transcript.raw.large-v3-gpu.txt
-
+!docs/samples/*.log

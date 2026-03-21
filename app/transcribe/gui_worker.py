@@ -10,9 +10,9 @@ import time
 from pathlib import Path
 
 from .debug_utils import append_debug_log, build_python_subprocess_env
-from .formatting import build_output_path
+from .formatting import build_primary_output_path
 from .ipc import dump_request_json, parse_event_json_line
-from .types import TranscriptionEvent, TranscriptionProgress, TranscriptionRequest
+from .types import RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE, TranscriptionEvent, TranscriptionProgress, TranscriptionRequest
 
 
 def build_worker_subprocess_command(request_json_path: Path) -> list[str]:
@@ -68,9 +68,12 @@ class GuiTranscriptionWorker(threading.Thread):
         if stat.st_size <= 0 or stat.st_mtime < run_started:
             return False
 
-        warning = (
-            "Transcript helper exited unexpectedly after writing output; recovered final RAW transcript."
+        artifact_label = (
+            "Quad Compare Markdown"
+            if self.request.run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}
+            else "RAW transcript"
         )
+        warning = f"Transcript helper exited unexpectedly after writing output; recovered final {artifact_label}."
         if stderr_text:
             self._emit_log(f"WARNING: {warning} stderr={stderr_text}")
         else:
@@ -101,7 +104,7 @@ class GuiTranscriptionWorker(threading.Thread):
         self._emit(
             TranscriptionEvent(
                 kind="completed",
-                message="RAW transcript created successfully (recovered after helper exit).",
+                message=f"{artifact_label} created successfully (recovered after helper exit).",
                 output_path=output_path,
                 progress=progress,
             )
@@ -116,7 +119,11 @@ class GuiTranscriptionWorker(threading.Thread):
         saw_terminal = False
         saw_completed = False
         run_started = time.time()
-        output_path = build_output_path(self.request.input_path, self.request.output_dir)
+        output_path = build_primary_output_path(
+            self.request.input_path,
+            self.request.output_dir,
+            self.request.run_mode,
+        )
 
         def _reader(pipe, target: queue.Queue[str]) -> None:
             if pipe is None:

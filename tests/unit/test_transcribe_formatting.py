@@ -2,7 +2,12 @@
 
 from pathlib import Path
 
-from app.transcribe.formatting import build_output_path, format_raw_segment_line, format_seconds_compact
+from app.transcribe.formatting import (
+    build_output_path,
+    build_primary_output_path,
+    format_raw_segment_line,
+    format_seconds_compact,
+)
 from app.transcribe.preprocessing import build_preprocess_plan, build_preprocess_subprocess_command
 from app.transcribe.runtime_paths import resolve_model_source
 from app.transcribe.service import should_retry_with_int8_float16
@@ -17,6 +22,10 @@ def test_format_seconds_compact_and_raw_line_contract() -> None:
 def test_build_output_path_matches_contract() -> None:
     output = build_output_path(Path("C:/tmp/sample.mp3"), Path("D:/out"))
     assert output.as_posix().endswith("/sample.transcript.raw.large-v3-gpu.txt")
+    compare_output = build_primary_output_path(Path("C:/tmp/sample.mp3"), Path("D:/out"), "quad_compare")
+    assert compare_output.as_posix().endswith("/sample.quad_compare.md")
+    legacy_output = build_primary_output_path(Path("C:/tmp/sample.mp3"), Path("D:/out"), "triple_compare")
+    assert legacy_output.as_posix().endswith("/sample.quad_compare.md")
 
 
 def test_estimate_eta_seconds() -> None:

@@ -7,14 +7,21 @@ from pathlib import Path
 from .types import DEFAULT_MODEL_NAME, ModelResolution
 
 
+def resolve_portable_root() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
 def resolve_packaged_root() -> Path:
     if hasattr(sys, "_MEIPASS"):
         return Path(getattr(sys, "_MEIPASS")).resolve()
-    return Path(__file__).resolve().parents[2]
+    return resolve_portable_root()
 
 
 def resolve_transcribe_asset(name: str) -> Path:
     candidates = [
+        resolve_portable_root() / "app" / "transcribe" / "assets" / name,
         resolve_packaged_root() / "app" / "transcribe" / "assets" / name,
         Path(__file__).resolve().parent / "assets" / name,
     ]
@@ -36,10 +43,27 @@ def resolve_arnndn_model_asset() -> Path | None:
     return None
 
 
+def bundled_model_candidates(model_name: str = DEFAULT_MODEL_NAME) -> list[Path]:
+    roots = [resolve_portable_root(), resolve_packaged_root()]
+    result: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        for candidate in (
+            root / "models" / model_name,
+            root / "models" / "large-v3",
+            root / "app" / "transcribe" / "models" / model_name,
+        ):
+            key = str(candidate.resolve()).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(candidate.resolve())
+    return result
+
+
 def known_model_cache_candidates(model_name: str = DEFAULT_MODEL_NAME) -> list[Path]:
     home = Path.home()
     candidates = [
-        Path(os.environ.get("TRANSCRIBE_MODEL_DIR", "")).expanduser() if os.environ.get("TRANSCRIBE_MODEL_DIR") else None,
         home / ".cache" / f"faster-whisper-{model_name}-direct",
     ]
     hf_root = home / ".cache" / "huggingface" / "hub" / f"models--Systran--faster-whisper-{model_name}" / "snapshots"
@@ -61,12 +85,27 @@ def known_model_cache_candidates(model_name: str = DEFAULT_MODEL_NAME) -> list[P
 
 
 def resolve_model_source(model_name: str = DEFAULT_MODEL_NAME) -> ModelResolution:
-    for candidate in known_model_cache_candidates(model_name):
+    for candidate in bundled_model_candidates(model_name):
         if candidate.exists() and (candidate / "model.bin").exists():
-            source_kind = "env" if os.environ.get("TRANSCRIBE_MODEL_DIR", "").strip() and candidate == Path(os.environ["TRANSCRIBE_MODEL_DIR"]).expanduser().resolve() else "known_cache"
             return ModelResolution(
                 resolved_path=str(candidate),
-                source_kind=source_kind,
+                source_kind="bundled_portable",
+                local_only=True,
+            )
+    env_model_dir = os.environ.get("TRANSCRIBE_MODEL_DIR", "").strip()
+    if env_model_dir:
+        candidate = Path(env_model_dir).expanduser().resolve()
+        if candidate.exists() and (candidate / "model.bin").exists():
+            return ModelResolution(
+                resolved_path=str(candidate),
+                source_kind="env",
+                local_only=True,
+            )
+    for candidate in known_model_cache_candidates(model_name):
+        if candidate.exists() and (candidate / "model.bin").exists():
+            return ModelResolution(
+                resolved_path=str(candidate),
+                source_kind="known_cache",
                 local_only=True,
             )
     return ModelResolution(

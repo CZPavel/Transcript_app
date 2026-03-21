@@ -7,10 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .runtime_paths import resolve_model_source, resolve_portable_root
 from .types import EnvironmentCheck
 
 
 REQUIRED_DLLS = ("cublas64_12.dll", "cudnn64_9.dll", "cudart64_12.dll")
+MINIMUM_VRAM_MB = 8_000
+RECOMMENDED_VRAM_MB = 10_000
 NVIDIA_PACKAGE_HINTS = (
     "nvidia.cublas.bin",
     "nvidia.cudnn.bin",
@@ -86,27 +89,33 @@ def _dll_runtime_ok(visible_paths: tuple[str, ...]) -> tuple[bool, tuple[str, ..
         return False, tuple(warnings)
 
 
-def query_nvidia_smi() -> tuple[bool, str, str, tuple[str, ...]]:
+def query_nvidia_smi() -> tuple[bool, str, str, int | None, tuple[str, ...]]:
     try:
         result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+            ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
             check=False,
             timeout=5,
         )
     except Exception as exc:
-        return False, "", "", (f"nvidia-smi unavailable: {exc}",)
+        return False, "", "", None, (f"nvidia-smi unavailable: {exc}",)
     if result.returncode != 0:
         stderr = result.stderr.strip() or result.stdout.strip() or "nvidia-smi failed."
-        return False, "", "", (stderr,)
+        return False, "", "", None, (stderr,)
     line = next((ln.strip() for ln in result.stdout.splitlines() if ln.strip()), "")
     if not line:
-        return False, "", "", ("nvidia-smi returned no GPU rows.",)
+        return False, "", "", None, ("nvidia-smi returned no GPU rows.",)
     parts = [part.strip() for part in line.split(",")]
     gpu_name = parts[0] if parts else ""
     driver = parts[1] if len(parts) > 1 else ""
-    return True, gpu_name, driver, ()
+    memory_total_mb: int | None = None
+    if len(parts) > 2:
+        try:
+            memory_total_mb = int(parts[2])
+        except ValueError:
+            memory_total_mb = None
+    return True, gpu_name, driver, memory_total_mb, ()
 
 
 def inspect_runtime_environment() -> EnvironmentCheck:
@@ -123,8 +132,10 @@ def inspect_runtime_environment() -> EnvironmentCheck:
     dll_runtime_ok, dll_warnings = _dll_runtime_ok(visible_dlls)
     warnings.extend(dll_warnings)
 
-    gpu_visible, gpu_name, gpu_driver, gpu_warnings = query_nvidia_smi()
+    gpu_visible, gpu_name, gpu_driver, gpu_memory_total_mb, gpu_warnings = query_nvidia_smi()
     warnings.extend(gpu_warnings)
+    model_resolution = resolve_model_source()
+    portable_root = resolve_portable_root()
 
     if not faster_whisper_available:
         errors.append("Package 'faster-whisper' is not installed.")
@@ -137,11 +148,24 @@ def inspect_runtime_environment() -> EnvironmentCheck:
     elif missing_dlls:
         errors.append(f"Missing required DLLs: {', '.join(missing_dlls)}")
     if not gpu_visible:
-        errors.append("No NVIDIA GPU detected via nvidia-smi.")
+        errors.append("No NVIDIA GPU found. Transcript_app requires an NVIDIA CUDA GPU.")
     if visible_dlls and not dll_runtime_ok:
-        errors.append("CUDA runtime DLLs are visible but failed to load.")
+        errors.append("CUDA runtime not found or failed to load correctly.")
+    if getattr(sys, "frozen", False) and model_resolution.source_kind != "bundled_portable":
+        errors.append("Model bundle missing. Portable EXE folder must contain a bundled large-v3 model.")
+    elif model_resolution.source_kind == "alias":
+        warnings.append("No local model bundle or cache found; model resolution may require network access.")
+    if gpu_memory_total_mb is not None:
+        if gpu_memory_total_mb < MINIMUM_VRAM_MB:
+            errors.append(
+                f"Insufficient VRAM for large-v3. Detected {gpu_memory_total_mb} MB, require at least {MINIMUM_VRAM_MB} MB."
+            )
+        elif gpu_memory_total_mb < RECOMMENDED_VRAM_MB:
+            warnings.append(
+                f"VRAM below recommended level for large-v3 ({gpu_memory_total_mb} MB detected, {RECOMMENDED_VRAM_MB} MB recommended)."
+            )
 
-    model_cache_hint = os.environ.get("HF_HOME", "") or os.environ.get("TRANSCRIBE_MODEL_DIR", "")
+    model_cache_hint = model_resolution.resolved_path or os.environ.get("HF_HOME", "") or os.environ.get("TRANSCRIBE_MODEL_DIR", "")
 
     return EnvironmentCheck(
         python_version=sys.version.split()[0],
@@ -153,10 +177,70 @@ def inspect_runtime_environment() -> EnvironmentCheck:
         required_dlls_visible=not missing_dlls and bool(visible_dlls),
         gpu_name=gpu_name,
         gpu_driver=gpu_driver,
+        gpu_memory_total_mb=gpu_memory_total_mb,
+        minimum_vram_mb=MINIMUM_VRAM_MB,
+        recommended_vram_mb=RECOMMENDED_VRAM_MB,
         dll_directories=tuple(str(path) for path in package_dirs or [Path(p) for p in added_dirs if p]),
         visible_dlls=visible_dlls,
         missing_dlls=missing_dlls,
         model_cache_hint=model_cache_hint,
+        model_source_kind=model_resolution.source_kind,
+        model_path_hint=model_resolution.resolved_path,
+        portable_root=str(portable_root),
         warnings=tuple(warnings),
         errors=tuple(errors),
     )
+
+
+def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
+    status = "READY" if environment.ready else "NOT READY"
+    lines = [f"Environment status: {status}"]
+    lines.append(f"Python: {environment.python_version}")
+    if environment.portable_root:
+        lines.append(f"Portable root: {environment.portable_root}")
+    if environment.gpu_name:
+        gpu_line = f"GPU: {environment.gpu_name}"
+        if environment.gpu_driver:
+            gpu_line += f" | driver={environment.gpu_driver}"
+        if environment.gpu_memory_total_mb is not None:
+            gpu_line += f" | VRAM={environment.gpu_memory_total_mb} MB"
+        lines.append(gpu_line)
+    if environment.model_source_kind or environment.model_path_hint:
+        lines.append(
+            "Model source: "
+            f"{environment.model_source_kind or 'unknown'}"
+            f"{f' | {environment.model_path_hint}' if environment.model_path_hint else ''}"
+        )
+    if environment.visible_dlls:
+        lines.append(f"CUDA DLLs: {', '.join(Path(p).name for p in environment.visible_dlls)}")
+    if environment.missing_dlls:
+        lines.append(f"Missing DLLs: {', '.join(environment.missing_dlls)}")
+    if environment.errors:
+        lines.append("Errors:")
+        lines.extend(f"- {item}" for item in environment.errors)
+    if environment.warnings:
+        lines.append("Warnings:")
+        lines.extend(f"- {item}" for item in environment.warnings)
+    return lines
+
+
+def build_not_ready_user_message(environment: EnvironmentCheck) -> str:
+    reasons = list(environment.errors) or ["GPU environment is not ready."]
+    hints: list[str] = []
+    if not environment.nvidia_gpu_visible:
+        hints.append("Check that the PC has an NVIDIA CUDA-capable GPU and that the driver is installed.")
+    if not environment.cuda_runtime_ok or not environment.required_dlls_visible:
+        hints.append("Check bundled/system CUDA 12 + cuDNN 9 runtime DLLs and verify nvidia-smi works.")
+    if environment.gpu_memory_total_mb is not None and environment.gpu_memory_total_mb < environment.minimum_vram_mb:
+        hints.append(
+            f"large-v3 requires at least {environment.minimum_vram_mb} MB VRAM on this app profile."
+        )
+    if getattr(sys, "frozen", False) and environment.model_source_kind != "bundled_portable":
+        hints.append("Portable EXE folder must contain models\\large-v3 with model.bin and tokenizer/config files.")
+    hints.append("Review the run/session log for details and run 'TranscriptGpuApp.exe --env-report' for a full report.")
+    body = ["Transcript_app cannot start because the GPU preflight failed.", "", "Problems:"]
+    body.extend(f"- {item}" for item in reasons)
+    if hints:
+        body.extend(["", "Suggested checks:"])
+        body.extend(f"- {item}" for item in hints)
+    return "\n".join(body)

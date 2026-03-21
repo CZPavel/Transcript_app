@@ -1,11 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 
-root = Path(__file__).resolve().parent
+root = Path(os.getcwd()).resolve()
 hiddenimports = collect_submodules("av") + ["faster_whisper", "ctranslate2"]
 binaries = []
 for package_name in ("nvidia.cublas.bin", "nvidia.cudnn.bin", "nvidia.cuda_runtime.bin"):
@@ -14,13 +15,35 @@ for package_name in ("nvidia.cublas.bin", "nvidia.cudnn.bin", "nvidia.cuda_runti
     except Exception:
         pass
 
+
+def collect_tree(source: Path, dest_prefix: str) -> list[tuple[str, str]]:
+    items: list[tuple[str, str]] = []
+    if not source.exists():
+        return items
+    for file_path in source.rglob("*"):
+        if file_path.is_file():
+            relative_parent = file_path.relative_to(source).parent
+            target_dir = Path(dest_prefix) / relative_parent
+            items.append((str(file_path), str(target_dir).replace("\\", "/")))
+    return items
+
+
+bundled_model_dir = Path(
+    os.environ.get(
+        "TRANSCRIBE_BUNDLED_MODEL_DIR",
+        str(Path.home() / ".cache" / "faster-whisper-large-v3-direct"),
+    )
+).expanduser()
+datas = [
+    (str(root / "app" / "transcribe" / "assets" / "std.rnnn"), "app/transcribe/assets"),
+]
+datas += collect_tree(bundled_model_dir, "models/large-v3")
+
 a = Analysis(
     ["app/transcribe_main.py"],
     pathex=[str(root)],
     binaries=binaries,
-    datas=[
-        (str(root / "app" / "transcribe" / "assets" / "std.rnnn"), "app/transcribe/assets"),
-    ],
+    datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

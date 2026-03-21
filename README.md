@@ -6,6 +6,8 @@ Standalone Windows GPU desktop app for local MP3 transcription with:
 - `faster-whisper`
 - NVIDIA CUDA GPU execution
 - optional speech enhancement
+- advanced transcript tuning controls for faster-whisper
+- Quad Compare mode for 4-profile preprocessing comparison in one run
 - RAW output compatible with the previous transcript contract:
 
 ```text
@@ -23,7 +25,10 @@ This repository was extracted from `sound-camera-payload-lab-byPJ` to isolate th
 - Unicode-safe IPC transport for Windows paths and Czech filenames
 - per-run debug logs with `run_id`, helper PID, exit code, and recovery diagnostics
 - optional speech enhancement: `highpass -> arnndn -> speechnorm`
-- PyInstaller one-folder build support
+- advanced transcript settings for `beam_size`, `vad_filter`, `word_timestamps`, and `condition_on_previous_text`
+- language strategy selector: `Force CS`, `Force EN`, `Mixed`
+- Quad Compare output: one GPT-ready Markdown file with aligned compare chunks
+- portable PyInstaller one-folder build with bundled `large-v3` model support
 - PR-time GPT code review workflow
 
 ## Quick start
@@ -52,9 +57,49 @@ python -m app.transcribe_main
 [12.3-14.7] segment text here
 ```
 
+Quad Compare mode writes:
+
+```text
+<input_stem>.quad_compare.md
+```
+
+This Markdown contains 4 preprocessing variants (`ENHANCED`, `UNIVERSAL`, `FAR_FIELD`, `MEETING`) aligned into compare chunks for downstream GPT consolidation. `ENHANCED` is used as the primary anchor layer.
+
+## Transcript defaults
+
+The GUI keeps a simple default profile and exposes deeper tuning only in **Advanced transcript settings**.
+
+Current recommended defaults:
+
+- `Language strategy = Force CS`
+- `beam_size=7`
+- `vad_filter=True`
+- `word_timestamps=True`
+- `condition_on_previous_text=False`
+
+`beam_size=7` is the quality-first default: slower than beam 5, but better suited for final transcripts and Quad Compare consolidation. For long Czech meetings, the default `condition_on_previous_text=False` is preferred to reduce repetition and hallucination risk.
+
+Language strategies:
+
+- `Force CS` - passes `language="cs"` to the model
+- `Force EN` - passes `language="en"` to the model
+- `Mixed` - leaves language unset and relies on model autodetection
+
+## Internal tuning / A-B comparison
+
+For direct comparison of `condition_on_previous_text=False` vs `True` on the same MP3, use:
+
+```powershell
+python scripts/compare_transcript_settings.py C:\path\to\meeting.mp3
+```
+
+This creates two RAW outputs in a comparison folder so they can be reviewed side by side.
+
 ## Documentation map
 
 - setup and GPU prerequisites: `docs/SETUP_WINDOWS_GPU.md`
+- portable deployment: `docs/PORTABLE_DEPLOYMENT.md`
+- portable validation checklist: `docs/PORTABLE_VALIDATION_CHECKLIST.md`
 - architecture and helpers: `docs/ARCHITECTURE.md`
 - troubleshooting known failures: `docs/TROUBLESHOOTING.md`
 - current state and handoff notes: `docs/HANDOFF.md`
@@ -96,7 +141,28 @@ pytest -q
 .\scripts\build_transcribe_app.ps1
 ```
 
+This produces a portable folder:
+
+```text
+dist\TranscriptGpuApp\
+```
+
+The build bundles:
+
+- `TranscriptGpuApp.exe`
+- CUDA/cuDNN DLLs collected from the build environment
+- `std.rnnn`
+- bundled `models\large-v3`
+- `README_FIRST.txt`
+- `RUNBOOK_PORTABLE.md`
+- `portable-manifest.txt`
+
+Portable validation command:
+
+```powershell
+python scripts/validate_portable_dist.py dist\TranscriptGpuApp
+```
+
 ## License
 
 MIT License. See `LICENSE`.
-

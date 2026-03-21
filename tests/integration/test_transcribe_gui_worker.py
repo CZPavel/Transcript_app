@@ -4,8 +4,17 @@ import queue
 import sys
 from pathlib import Path
 
-from app.transcribe.gui_worker import GuiTranscriptionWorker
+from app.transcribe.gui_worker import GuiTranscriptionWorker, build_worker_subprocess_command
 from app.transcribe.types import TranscriptionRequest
+
+
+def test_build_worker_subprocess_command_uses_same_exe_in_frozen_mode(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "TranscriptGpuApp.exe"))
+    command = build_worker_subprocess_command(tmp_path / "job.json")
+
+    assert command[0].endswith("TranscriptGpuApp.exe")
+    assert command[1:] == ["--worker-helper", "--request-json", str(tmp_path / "job.json")]
 
 
 def test_gui_worker_forwards_completed_event(tmp_path: Path, monkeypatch) -> None:

@@ -9,24 +9,40 @@ DEFAULT_DEVICE = "cuda"
 DEFAULT_COMPUTE_TYPE = "float16"
 FALLBACK_COMPUTE_TYPE = "int8_float16"
 DEFAULT_LANGUAGE = "cs"
+LANGUAGE_STRATEGY_FORCE_CS = "force_cs"
+LANGUAGE_STRATEGY_FORCE_EN = "force_en"
+LANGUAGE_STRATEGY_MIXED = "mixed"
+DEFAULT_LANGUAGE_STRATEGY = LANGUAGE_STRATEGY_FORCE_CS
+DEFAULT_BEAM_SIZE = 7
+DEFAULT_VAD_FILTER = True
+DEFAULT_WORD_TIMESTAMPS = True
+DEFAULT_CONDITION_ON_PREVIOUS_TEXT = False
+RUN_MODE_SINGLE_RAW = "single_raw"
+RUN_MODE_QUAD_COMPARE = "quad_compare"
+RUN_MODE_TRIPLE_COMPARE = "triple_compare"
 PREPROCESS_PROFILE_OFF = "off"
 PREPROCESS_PROFILE_SPEECH_ENHANCE = "speech_enhance"
+PREPROCESS_PROFILE_UNIVERSAL_BALANCED = "universal_balanced"
+PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS = "far_field_voice_focus"
+PREPROCESS_PROFILE_NOISY_MEETING_MULTISPEAKER = "noisy_meeting_multispeaker"
 
 
 @dataclass(slots=True)
 class TranscriptionRequest:
     input_path: Path
     output_dir: Path
+    run_mode: str = RUN_MODE_SINGLE_RAW
     run_id: str = ""
     debug_log_path: str = ""
     model_name: str = DEFAULT_MODEL_NAME
     language: str = DEFAULT_LANGUAGE
+    language_strategy: str = DEFAULT_LANGUAGE_STRATEGY
     device: str = DEFAULT_DEVICE
     compute_type: str = DEFAULT_COMPUTE_TYPE
-    beam_size: int = 5
-    vad_filter: bool = True
-    word_timestamps: bool = True
-    condition_on_previous_text: bool = True
+    beam_size: int = DEFAULT_BEAM_SIZE
+    vad_filter: bool = DEFAULT_VAD_FILTER
+    word_timestamps: bool = DEFAULT_WORD_TIMESTAMPS
+    condition_on_previous_text: bool = DEFAULT_CONDITION_ON_PREVIOUS_TEXT
     preprocess_enabled: bool = False
     preprocess_profile: str = PREPROCESS_PROFILE_OFF
     preprocess_keep_temp: bool = False
@@ -46,15 +62,44 @@ class TranscriptionRequest:
             raise ValueError(f"Unsupported compute_type: {self.compute_type}")
         if not self.model_name.strip():
             raise ValueError("model_name must not be empty.")
+        if self.run_mode not in {RUN_MODE_SINGLE_RAW, RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
+            raise ValueError(f"Unsupported run_mode: {self.run_mode}")
+        if self.language_strategy not in {
+            LANGUAGE_STRATEGY_FORCE_CS,
+            LANGUAGE_STRATEGY_FORCE_EN,
+            LANGUAGE_STRATEGY_MIXED,
+        }:
+            raise ValueError(f"Unsupported language_strategy: {self.language_strategy}")
         if self.run_id and not self.run_id.strip():
             raise ValueError("run_id must not be blank when provided.")
         if int(self.beam_size) <= 0:
             raise ValueError("beam_size must be > 0")
-        if self.preprocess_profile not in {PREPROCESS_PROFILE_OFF, PREPROCESS_PROFILE_SPEECH_ENHANCE}:
+        if self.preprocess_profile not in {
+            PREPROCESS_PROFILE_OFF,
+            PREPROCESS_PROFILE_SPEECH_ENHANCE,
+            PREPROCESS_PROFILE_UNIVERSAL_BALANCED,
+            PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS,
+            PREPROCESS_PROFILE_NOISY_MEETING_MULTISPEAKER,
+        }:
             raise ValueError(f"Unsupported preprocess_profile: {self.preprocess_profile}")
 
     def with_compute_type(self, compute_type: str) -> "TranscriptionRequest":
         return replace(self, compute_type=compute_type)
+
+    def effective_language(self) -> str | None:
+        if self.language_strategy == LANGUAGE_STRATEGY_FORCE_CS:
+            return "cs"
+        if self.language_strategy == LANGUAGE_STRATEGY_FORCE_EN:
+            return "en"
+        return None
+
+
+def language_strategy_label(strategy: str) -> str:
+    return {
+        LANGUAGE_STRATEGY_FORCE_CS: "Force CS",
+        LANGUAGE_STRATEGY_FORCE_EN: "Force EN",
+        LANGUAGE_STRATEGY_MIXED: "Mixed",
+    }.get(strategy, strategy)
 
 
 @dataclass(slots=True)
@@ -86,10 +131,16 @@ class EnvironmentCheck:
     required_dlls_visible: bool
     gpu_name: str = ""
     gpu_driver: str = ""
+    gpu_memory_total_mb: int | None = None
+    minimum_vram_mb: int = 0
+    recommended_vram_mb: int = 0
     dll_directories: tuple[str, ...] = ()
     visible_dlls: tuple[str, ...] = ()
     missing_dlls: tuple[str, ...] = ()
     model_cache_hint: str = ""
+    model_source_kind: str = ""
+    model_path_hint: str = ""
+    portable_root: str = ""
     warnings: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()
 
@@ -102,6 +153,7 @@ class EnvironmentCheck:
             and self.nvidia_gpu_visible
             and self.cuda_runtime_ok
             and self.required_dlls_visible
+            and not self.errors
         )
 
 
@@ -123,6 +175,20 @@ class ModelResolution:
 
 
 @dataclass(slots=True)
+class PreprocessProfileDefinition:
+    profile_id: str
+    short_heading: str
+    display_name: str
+    description: str
+    filter_chain_template: str
+    consolidation_role: str = ""
+    pre_filters: tuple[str, ...] = ()
+    arnndn_mix: float | None = None
+    post_filters: tuple[str, ...] = ()
+    supports_single_mode: bool = False
+
+
+@dataclass(slots=True)
 class PreprocessPlan:
     enabled: bool
     profile: str
@@ -138,3 +204,30 @@ class PreprocessResult:
     output_path: Path
     plan: PreprocessPlan
     elapsed_seconds: float
+
+
+@dataclass(slots=True)
+class TranscriptSegment:
+    start_seconds: float
+    end_seconds: float
+    text: str
+
+
+@dataclass(slots=True)
+class TranscriptionRunResult:
+    segments: tuple[TranscriptSegment, ...]
+    resolution: ModelResolution
+    detected_language: str
+    language_probability: float | None
+    audio_duration: float | None
+    model_load_seconds: float
+    transcription_seconds: float
+
+
+@dataclass(slots=True)
+class TripleCompareProfileResult:
+    profile: PreprocessProfileDefinition
+    plan: PreprocessPlan | None = None
+    transcript: TranscriptionRunResult | None = None
+    success: bool = False
+    error_text: str = ""
