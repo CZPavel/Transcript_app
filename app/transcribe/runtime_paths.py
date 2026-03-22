@@ -31,6 +31,23 @@ def resolve_transcribe_asset(name: str) -> Path:
     return candidates[-1].resolve()
 
 
+def resolve_faster_whisper_asset(name: str) -> Path:
+    candidates = [
+        resolve_portable_root() / "faster_whisper" / "assets" / name,
+        resolve_packaged_root() / "faster_whisper" / "assets" / name,
+    ]
+    try:
+        import faster_whisper  # type: ignore
+
+        candidates.append(Path(faster_whisper.__file__).resolve().parent / "assets" / name)
+    except Exception:
+        pass
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate.resolve()
+    return candidates[-1].resolve()
+
+
 def resolve_arnndn_model_asset() -> Path | None:
     env_path = os.environ.get("TRANSCRIBE_ARNNDN_MODEL", "").strip()
     if env_path:

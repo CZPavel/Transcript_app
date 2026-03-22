@@ -7,13 +7,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .runtime_paths import resolve_model_source, resolve_portable_root
+from .runtime_paths import resolve_faster_whisper_asset, resolve_model_source, resolve_portable_root
 from .types import EnvironmentCheck
 
 
 REQUIRED_DLLS = ("cublas64_12.dll", "cudnn64_9.dll", "cudart64_12.dll")
 MINIMUM_VRAM_MB = 8_000
 RECOMMENDED_VRAM_MB = 10_000
+REQUIRED_VAD_ASSET = "silero_vad_v6.onnx"
 NVIDIA_PACKAGE_HINTS = (
     "nvidia.cublas.bin",
     "nvidia.cudnn.bin",
@@ -135,6 +136,8 @@ def inspect_runtime_environment() -> EnvironmentCheck:
     gpu_visible, gpu_name, gpu_driver, gpu_memory_total_mb, gpu_warnings = query_nvidia_smi()
     warnings.extend(gpu_warnings)
     model_resolution = resolve_model_source()
+    vad_asset_path = resolve_faster_whisper_asset(REQUIRED_VAD_ASSET)
+    vad_asset_present = vad_asset_path.exists()
     portable_root = resolve_portable_root()
 
     if not faster_whisper_available:
@@ -155,6 +158,8 @@ def inspect_runtime_environment() -> EnvironmentCheck:
         errors.append("Model bundle missing. Portable EXE folder must contain a bundled large-v3 model.")
     elif model_resolution.source_kind == "alias":
         warnings.append("No local model bundle or cache found; model resolution may require network access.")
+    if not vad_asset_present:
+        errors.append("Bundled faster-whisper VAD asset missing.")
     if gpu_memory_total_mb is not None:
         if gpu_memory_total_mb < MINIMUM_VRAM_MB:
             errors.append(
@@ -186,6 +191,8 @@ def inspect_runtime_environment() -> EnvironmentCheck:
         model_cache_hint=model_cache_hint,
         model_source_kind=model_resolution.source_kind,
         model_path_hint=model_resolution.resolved_path,
+        vad_asset_present=vad_asset_present,
+        vad_asset_path=str(vad_asset_path),
         portable_root=str(portable_root),
         warnings=tuple(warnings),
         errors=tuple(errors),
@@ -211,6 +218,11 @@ def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
             f"{environment.model_source_kind or 'unknown'}"
             f"{f' | {environment.model_path_hint}' if environment.model_path_hint else ''}"
         )
+    lines.append(
+        "VAD asset: "
+        f"{'present' if environment.vad_asset_present else 'missing'}"
+        f"{f' | {environment.vad_asset_path}' if environment.vad_asset_path else ''}"
+    )
     if environment.visible_dlls:
         lines.append(f"CUDA DLLs: {', '.join(Path(p).name for p in environment.visible_dlls)}")
     if environment.missing_dlls:
@@ -237,6 +249,10 @@ def build_not_ready_user_message(environment: EnvironmentCheck) -> str:
         )
     if getattr(sys, "frozen", False) and environment.model_source_kind != "bundled_portable":
         hints.append("Portable EXE folder must contain models\\large-v3 with model.bin and tokenizer/config files.")
+    if not environment.vad_asset_present:
+        hints.append(
+            "Portable/source runtime must contain faster_whisper\\assets\\silero_vad_v6.onnx for vad_filter=True."
+        )
     hints.append("Review the run/session log for details and run 'TranscriptGpuApp.exe --env-report' for a full report.")
     body = ["Transcript_app cannot start because the GPU preflight failed.", "", "Problems:"]
     body.extend(f"- {item}" for item in reasons)

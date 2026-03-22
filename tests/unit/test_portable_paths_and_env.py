@@ -8,7 +8,7 @@ from app.transcribe.env import (
     build_not_ready_user_message,
     inspect_runtime_environment,
 )
-from app.transcribe.runtime_paths import resolve_model_source
+from app.transcribe.runtime_paths import resolve_faster_whisper_asset, resolve_model_source
 from app.transcribe.types import ModelResolution
 
 
@@ -25,6 +25,19 @@ def test_resolve_model_source_prefers_bundled_portable(monkeypatch, tmp_path: Pa
     assert resolution.source_kind == "bundled_portable"
     assert Path(resolution.resolved_path) == bundled.resolve()
     assert resolution.local_only is True
+
+
+def test_resolve_faster_whisper_asset_prefers_portable_bundle(monkeypatch, tmp_path: Path) -> None:
+    vad_asset = tmp_path / "portable" / "faster_whisper" / "assets" / "silero_vad_v6.onnx"
+    vad_asset.parent.mkdir(parents=True)
+    vad_asset.write_bytes(b"vad")
+
+    monkeypatch.setattr("app.transcribe.runtime_paths.resolve_portable_root", lambda: vad_asset.parents[2])
+    monkeypatch.setattr("app.transcribe.runtime_paths.resolve_packaged_root", lambda: vad_asset.parents[2])
+
+    resolved = resolve_faster_whisper_asset("silero_vad_v6.onnx")
+
+    assert resolved == vad_asset.resolve()
 
 
 def test_inspect_runtime_environment_flags_insufficient_vram(monkeypatch, tmp_path: Path) -> None:
@@ -84,9 +97,54 @@ def test_inspect_runtime_environment_requires_bundled_model_in_frozen_mode(monke
         "app.transcribe.env.resolve_model_source",
         lambda: ModelResolution(resolved_path="large-v3", source_kind="alias", local_only=False),
     )
+    monkeypatch.setattr(
+        "app.transcribe.env.resolve_faster_whisper_asset",
+        lambda _name: tmp_path / "portable" / "faster_whisper" / "assets" / "silero_vad_v6.onnx",
+    )
     monkeypatch.setattr("app.transcribe.env.resolve_portable_root", lambda: tmp_path / "portable")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     environment = inspect_runtime_environment()
 
     assert environment.ready is False
     assert any("Model bundle missing" in item for item in environment.errors)
+
+
+def test_inspect_runtime_environment_flags_missing_vad_asset(monkeypatch, tmp_path: Path) -> None:
+    model_dir = tmp_path / "models" / "large-v3"
+    model_dir.mkdir(parents=True)
+    (model_dir / "model.bin").write_bytes(b"model")
+
+    monkeypatch.setattr("app.transcribe.env.importlib.util.find_spec", lambda _name: object())
+    monkeypatch.setattr("app.transcribe.env.add_nvidia_dll_directories", lambda: ())
+    monkeypatch.setattr("app.transcribe.env.collect_nvidia_dll_directories", lambda: [tmp_path])
+    monkeypatch.setattr(
+        "app.transcribe.env._visible_dll_paths",
+        lambda _directories: (
+            tuple(str(tmp_path / name) for name in ("cublas64_12.dll", "cudnn64_9.dll", "cudart64_12.dll")),
+            (),
+        ),
+    )
+    monkeypatch.setattr("app.transcribe.env._dll_runtime_ok", lambda _paths: (True, ()))
+    monkeypatch.setattr(
+        "app.transcribe.env.query_nvidia_smi",
+        lambda: (True, "RTX Test", "999.99", 16000, ()),
+    )
+    monkeypatch.setattr(
+        "app.transcribe.env.resolve_model_source",
+        lambda: ModelResolution(resolved_path=str(model_dir), source_kind="bundled_portable", local_only=True),
+    )
+    monkeypatch.setattr(
+        "app.transcribe.env.resolve_faster_whisper_asset",
+        lambda _name: tmp_path / "portable" / "faster_whisper" / "assets" / "silero_vad_v6.onnx",
+    )
+    monkeypatch.setattr("app.transcribe.env.resolve_portable_root", lambda: tmp_path / "portable")
+
+    environment = inspect_runtime_environment()
+
+    assert environment.ready is False
+    assert environment.vad_asset_present is False
+    assert any("Bundled faster-whisper VAD asset missing" in item for item in environment.errors)
+    report = "\n".join(build_environment_report_lines(environment))
+    assert "VAD asset: missing" in report
+    not_ready_message = build_not_ready_user_message(environment)
+    assert "silero_vad_v6.onnx" in not_ready_message

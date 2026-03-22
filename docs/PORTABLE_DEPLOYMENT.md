@@ -4,6 +4,7 @@ Transcript_app is packaged as a **portable Windows folder app**:
 
 - `TranscriptGpuApp.exe`
 - bundled CUDA/cuDNN DLLs collected from the build environment
+- bundled `faster_whisper` VAD asset `silero_vad_v6.onnx`
 - bundled speech-enhancement asset `std.rnnn`
 - bundled `large-v3` model under `models\large-v3`
 - custom application icon generated from the project PNG source
@@ -39,6 +40,7 @@ dist\TranscriptGpuApp_V01\
   RELEASE_NOTES_V01.md
   portable-manifest.txt
   app\transcribe\assets\std.rnnn
+  faster_whisper\assets\silero_vad_v6.onnx
   models\large-v3\model.bin
   ...
 ```
@@ -70,6 +72,7 @@ This app is **GPU-only**.
 - no NVIDIA CUDA GPU -> Start is blocked
 - missing CUDA/cuDNN runtime -> Start is blocked
 - missing bundled model in frozen mode -> Start is blocked
+- missing bundled `faster_whisper` VAD asset -> Start is blocked
 - clearly insufficient VRAM -> Start is blocked
 
 Current thresholds:
@@ -80,6 +83,7 @@ Current thresholds:
 ## Notes
 
 - The app prefers the **bundled portable model** before local cache paths.
+- The app also expects `faster_whisper\assets\silero_vad_v6.onnx` to be present in the portable folder because `vad_filter=True` is the default.
 - Helper subprocesses in the frozen build reuse the same `TranscriptGpuApp.exe` with helper flags.
 - Portable distribution artifacts are **not committed** into GitHub; only source, docs, and sample logs are.
 - The V01 build uses a project-specific embedded EXE icon created from the source PNG with square padding.

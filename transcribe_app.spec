@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 
 root = Path(os.getcwd()).resolve()
@@ -38,6 +38,7 @@ bundled_model_dir = Path(
 datas = [
     (str(root / "app" / "transcribe" / "assets" / "std.rnnn"), "app/transcribe/assets"),
 ]
+datas += collect_data_files("faster_whisper", includes=["assets/*"])
 datas += collect_tree(bundled_model_dir, "models/large-v3")
 
 a = Analysis(

@@ -61,7 +61,37 @@ Notes:
 - the app prefers local cache paths to avoid unnecessary network/model resolution latency
 - use the run log to inspect model load time separately from transcription time
 
-## 5) GPU out of memory / insufficient VRAM
+## 5) Portable build looks READY but transcript fails on missing `silero_vad_v6.onnx`
+
+Symptom:
+
+- startup looked mostly correct
+- transcript fails after `Loading model=large-v3`
+- helper logs mention:
+  - `NO_SUCHFILE`
+  - `faster_whisper\\assets\\silero_vad_v6.onnx`
+
+Cause:
+
+- the portable folder is incomplete
+- `vad_filter=True` requires the bundled `faster_whisper` VAD asset
+
+Checks:
+
+- confirm this file exists in the portable build:
+  - `_internal\\faster_whisper\\assets\\silero_vad_v6.onnx`
+  - or `faster_whisper\\assets\\silero_vad_v6.onnx`
+- run:
+  - `TranscriptGpuApp.exe --env-report`
+- run:
+  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V01`
+
+Current behavior:
+
+- the fixed build blocks **Start** when the VAD asset is missing
+- the environment report explicitly shows whether the VAD asset is present
+
+## 6) GPU out of memory / insufficient VRAM
 
 Typical causes:
 

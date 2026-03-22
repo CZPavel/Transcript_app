@@ -50,6 +50,8 @@ def test_inspect_portable_distribution_reports_expected_bundle(tmp_path: Path) -
     (dist_root / "models" / "large-v3" / "model.bin").write_bytes(b"model")
     (dist_root / "app" / "transcribe" / "assets").mkdir(parents=True)
     (dist_root / "app" / "transcribe" / "assets" / "std.rnnn").write_bytes(b"arnndn")
+    (dist_root / "faster_whisper" / "assets").mkdir(parents=True)
+    (dist_root / "faster_whisper" / "assets" / "silero_vad_v6.onnx").write_bytes(b"vad")
     (dist_root / "TranscriptGpuApp.exe").write_bytes(b"exe")
     for dll_name in ("cublas64_12.dll", "cudnn64_9.dll", "cudart64_12.dll"):
         dll_path = dist_root / "runtime" / dll_name
@@ -61,3 +63,22 @@ def test_inspect_portable_distribution_reports_expected_bundle(tmp_path: Path) -
     assert report.ready is True
     assert report.missing_items == []
     assert report.found_dlls["cublas64_12.dll"].endswith("cublas64_12.dll")
+    assert report.vad_asset_path.name == "silero_vad_v6.onnx"
+
+
+def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -> None:
+    dist_root = tmp_path / "TranscriptGpuApp"
+    (dist_root / "models" / "large-v3").mkdir(parents=True)
+    (dist_root / "models" / "large-v3" / "model.bin").write_bytes(b"model")
+    (dist_root / "app" / "transcribe" / "assets").mkdir(parents=True)
+    (dist_root / "app" / "transcribe" / "assets" / "std.rnnn").write_bytes(b"arnndn")
+    (dist_root / "TranscriptGpuApp.exe").write_bytes(b"exe")
+    for dll_name in ("cublas64_12.dll", "cudnn64_9.dll", "cudart64_12.dll"):
+        dll_path = dist_root / "runtime" / dll_name
+        dll_path.parent.mkdir(parents=True, exist_ok=True)
+        dll_path.write_bytes(b"dll")
+
+    report = inspect_portable_distribution(dist_root, run_env_report=False)
+
+    assert report.ready is False
+    assert "faster_whisper/assets/silero_vad_v6.onnx" in report.missing_items

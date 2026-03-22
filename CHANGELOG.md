@@ -106,3 +106,16 @@ Initial standalone extraction of the transcript application from `sound-camera-p
 - portable build output is now versioned as `TranscriptGpuApp_V01`
 - build pipeline now generates and validates the versioned V01 folder and copies release notes into the bundle
 - README and architecture docs now describe the product purpose, functional modes, runtime principles, and portable usage in more detail
+
+## [0.2.5] - 2026-03-22
+
+### Fixed
+
+- portable V01 build now explicitly bundles `faster_whisper/assets/silero_vad_v6.onnx`
+- portable validation now fails if the bundled faster-whisper VAD asset is missing
+- startup preflight now reports `VAD asset: present/missing` and blocks Start when the VAD asset is unavailable
+
+### Changed
+
+- portable docs and release notes now document the required VAD asset for `vad_filter=True`
+- validation checklist now includes the faster-whisper VAD asset as a required file

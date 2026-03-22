@@ -14,6 +14,7 @@ The transcript application is operational as a standalone GPU-first Windows app 
 - Quad Compare mode with 4 preprocessing profiles and a merged Markdown compare output
 - `speech_enhance` / `ENHANCED` is the primary Quad Compare anchor for chunk alignment and GPT consolidation
 - portable one-folder build pipeline with bundled `large-v3` model support
+- portable one-folder build now also bundles `faster_whisper/assets/silero_vad_v6.onnx`
 - GPU-only preflight with explicit no-GPU / CUDA / model-bundle / VRAM blocking errors
 - portable validation script and deployment docs
 
@@ -45,6 +46,14 @@ Impact:
 - final transcript may still be produced successfully
 - GUI should survive and report recovery
 - issue is likely in native cleanup layers rather than normal Python control flow
+
+## Recently fixed packaging issue
+
+The initial V01 portable build could be incomplete for `vad_filter=True` runs because the bundled EXE folder did not always include:
+
+- `faster_whisper/assets/silero_vad_v6.onnx`
+
+This is now fixed in the packaging config, validation script, preflight report, and V01 docs.
 
 ## Recommended next work
 

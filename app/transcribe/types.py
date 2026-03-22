@@ -140,6 +140,8 @@ class EnvironmentCheck:
     model_cache_hint: str = ""
     model_source_kind: str = ""
     model_path_hint: str = ""
+    vad_asset_present: bool = False
+    vad_asset_path: str = ""
     portable_root: str = ""
     warnings: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()

@@ -216,6 +216,7 @@ The build bundles:
 
 - `TranscriptGpuApp.exe`
 - CUDA/cuDNN DLLs collected from the build environment
+- `faster_whisper\assets\silero_vad_v6.onnx`
 - `std.rnnn`
 - bundled `models\large-v3`
 - `README_FIRST.txt`
@@ -226,7 +227,7 @@ The build bundles:
 Portable validation command:
 
 ```powershell
-python scripts/validate_portable_dist.py dist\TranscriptGpuApp
+python scripts/validate_portable_dist.py dist\TranscriptGpuApp_V01
 ```
 
 ## License

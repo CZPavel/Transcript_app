@@ -6,6 +6,7 @@ Use this after building `dist\TranscriptGpuApp_V01\` or after copying the folder
 
 - [ ] `TranscriptGpuApp.exe` exists
 - [ ] `app\transcribe\assets\std.rnnn` exists
+- [ ] `faster_whisper\assets\silero_vad_v6.onnx` exists
 - [ ] `models\large-v3\model.bin` exists
 - [ ] CUDA DLLs are present somewhere in the folder:
   - [ ] `cublas64_12.dll`
@@ -28,6 +29,7 @@ Expected:
 - [ ] NVIDIA GPU visible
 - [ ] CUDA runtime loadable
 - [ ] model source reported as `bundled_portable`
+- [ ] VAD asset reported as `present`
 - [ ] VRAM is at least 8000 MB
 - [ ] no blocking errors
 
