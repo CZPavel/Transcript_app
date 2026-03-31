@@ -119,3 +119,29 @@ Initial standalone extraction of the transcript application from `sound-camera-p
 
 - portable docs and release notes now document the required VAD asset for `vad_filter=True`
 - validation checklist now includes the faster-whisper VAD asset as a required file
+
+## [0.3.0] - 2026-03-31
+
+### Added
+
+- new Quad Compare option `Add AI Enhance`
+- two derived compare branches:
+  - `AI_UNIVERSAL`
+  - `AI_FAR_FIELD`
+- isolated DeepFilterNet helper runtime for AI enhancement after the existing FFmpeg preprocessing branches
+- DeepFilterNet model resolution helpers for bundled portable builds and local cache fallback
+- AI runtime readiness reporting in environment checks and `--env-report`
+- automated tests covering AI branch planning, GUI request building, Markdown rendering, and failure policy
+- build helper script for fetching the default DeepFilterNet model before PyInstaller packaging
+
+### Changed
+
+- Quad Compare Markdown renderer now supports dynamic ordered branch counts instead of assuming a fixed 4-branch layout
+- GUI now exposes `Add AI Enhance` only in Quad Compare and blocks that run when the AI runtime is not ready
+- portable build metadata/tests now cover bundled DeepFilterNet packaging
+- build script now installs CUDA PyTorch from the PyTorch CUDA wheel index and fetches `DeepFilterNet3` for bundling
+
+### Notes
+
+- the original 4 Quad Compare branches remain the core success gate
+- AI branch failures are rendered as warnings / `_(profile failed)_` without destroying an otherwise successful compare run

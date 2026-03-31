@@ -8,6 +8,7 @@ Use this after building `dist\TranscriptGpuApp_V01\` or after copying the folder
 - [ ] `app\transcribe\assets\std.rnnn` exists
 - [ ] `faster_whisper\assets\silero_vad_v6.onnx` exists
 - [ ] `models\large-v3\model.bin` exists
+- [ ] `models\deepfilternet\DeepFilterNet3\config.ini` exists
 - [ ] CUDA DLLs are present somewhere in the folder:
   - [ ] `cublas64_12.dll`
   - [ ] `cudnn64_9.dll`
@@ -30,6 +31,7 @@ Expected:
 - [ ] CUDA runtime loadable
 - [ ] model source reported as `bundled_portable`
 - [ ] VAD asset reported as `present`
+- [ ] AI Enhance reported as `READY` if the build should support `Add AI Enhance`
 - [ ] VRAM is at least 8000 MB
 - [ ] no blocking errors
 
@@ -39,11 +41,14 @@ Expected:
 - [ ] Start button stays disabled when environment is NOT READY
 - [ ] Start button becomes enabled when environment is READY
 - [ ] not-ready message clearly explains the blocking reason
+- [ ] `Add AI Enhance` is only offered in Quad Compare
+- [ ] enabling `Add AI Enhance` blocks Start when AI runtime is NOT READY
 
 ## Runtime checks
 
 - [ ] RAW transcript works
 - [ ] Speech enhancement works
 - [ ] Quad Compare works
+- [ ] Quad Compare + `Add AI Enhance` produces `AI_UNIVERSAL` and `AI_FAR_FIELD` sections when AI runtime is READY
 - [ ] run logs are written
 - [ ] output files are created in the selected output folder

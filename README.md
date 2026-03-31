@@ -6,8 +6,9 @@ Standalone Windows GPU desktop app for local MP3 transcription with:
 - `faster-whisper`
 - NVIDIA CUDA GPU execution
 - optional speech enhancement
+- optional DeepFilterNet-based AI enhancement branches inside Quad Compare
 - advanced transcript tuning controls for faster-whisper
-- Quad Compare mode for 4-profile preprocessing comparison in one run
+- Quad Compare mode for 4-profile or 6-profile preprocessing comparison in one run
 - RAW output compatible with the previous transcript contract:
 
 ```text
@@ -39,6 +40,10 @@ The main intended use case is: take one MP3, run a reliable local transcript, an
 - advanced transcript settings for `beam_size`, `vad_filter`, `word_timestamps`, and `condition_on_previous_text`
 - language strategy selector: `Force CS`, `Force EN`, `Mixed`
 - Quad Compare output: one GPT-ready Markdown file with aligned compare chunks
+- optional `Add AI Enhance` checkbox in Quad Compare:
+  - adds `AI_UNIVERSAL`
+  - adds `AI_FAR_FIELD`
+  - both use DeepFilterNet after the existing FFmpeg preprocessing branch
 - portable PyInstaller one-folder build with bundled `large-v3` model support
 - PR-time GPT code review workflow
 
@@ -58,14 +63,20 @@ The main intended use case is: take one MP3, run a reliable local transcript, an
 
 ### 3. Quad Compare
 
-- runs 4 preprocessing/transcription branches in one job:
+- runs 4 preprocessing/transcription branches in one job by default:
   - `ENHANCED`
   - `UNIVERSAL`
   - `FAR_FIELD`
   - `MEETING`
+- optional `Add AI Enhance` expands this to 6 branches:
+  - `AI_UNIVERSAL`
+  - `AI_FAR_FIELD`
 - produces:
   - `<input_stem>.quad_compare.md`
 - intended as a GPT-ready comparison file for later consolidation
+- `ENHANCED` remains the alignment anchor
+- `AI_UNIVERSAL` = `UNIVERSAL + DeepFilterNet`
+- `AI_FAR_FIELD` = `FAR_FIELD + DeepFilterNet`
 
 ### 4. Language strategy
 
@@ -107,7 +118,7 @@ Quad Compare mode writes:
 <input_stem>.quad_compare.md
 ```
 
-This Markdown contains 4 preprocessing variants (`ENHANCED`, `UNIVERSAL`, `FAR_FIELD`, `MEETING`) aligned into compare chunks for downstream GPT consolidation. `ENHANCED` is used as the primary anchor layer.
+This Markdown contains either 4 preprocessing variants (`ENHANCED`, `UNIVERSAL`, `FAR_FIELD`, `MEETING`) or 6 variants when `Add AI Enhance` is enabled (`AI_UNIVERSAL`, `AI_FAR_FIELD` are appended). All branches are aligned into compare chunks for downstream GPT consolidation. `ENHANCED` is used as the primary anchor layer.
 
 ## How it works
 
@@ -117,9 +128,10 @@ High-level pipeline:
 2. startup preflight checks GPU, CUDA DLLs, model availability, and VRAM suitability
 3. GUI starts an isolated helper subprocess
 4. optional preprocessing runs in its own helper process
-5. `faster-whisper` transcribes using `large-v3` on CUDA
-6. output is written atomically on success
-7. logs and run metadata are preserved for troubleshooting
+5. optional DeepFilterNet AI enhancement runs in its own helper process for `AI_UNIVERSAL` and `AI_FAR_FIELD`
+6. `faster-whisper` transcribes using `large-v3` on CUDA
+7. output is written atomically on success
+8. logs and run metadata are preserved for troubleshooting
 
 Key design principles:
 
@@ -128,6 +140,7 @@ Key design principles:
 - **honest runtime feedback**: explicit phases and preflight errors
 - **stability over cleverness**: risky steps are isolated in helper subprocesses
 - **GPT-friendly compare output**: Quad Compare is structured for later prompt-based consolidation
+- **AI augmentation without replacing the baseline**: Add AI Enhance extends Quad Compare while keeping the original 4 core branches as the success gate
 
 ## Transcript defaults
 
@@ -219,6 +232,7 @@ The build bundles:
 - `faster_whisper\assets\silero_vad_v6.onnx`
 - `std.rnnn`
 - bundled `models\large-v3`
+- bundled `models\deepfilternet\DeepFilterNet3`
 - `README_FIRST.txt`
 - `RUNBOOK_PORTABLE.md`
 - `RELEASE_NOTES_V01.md`

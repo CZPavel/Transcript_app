@@ -1,6 +1,7 @@
 param(
     [string]$PythonExe = "py -3.11",
-    [string]$BundledModelDir = $env:TRANSCRIBE_BUNDLED_MODEL_DIR
+    [string]$BundledModelDir = $env:TRANSCRIBE_BUNDLED_MODEL_DIR,
+    [string]$TorchIndexUrl = "https://download.pytorch.org/whl/cu128"
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,6 +16,7 @@ $portableRunbook = Join-Path $root "docs\RUNBOOK_PORTABLE.md"
 $releaseNotes = Join-Path $root "docs\releases\V01.md"
 $validatorScript = Join-Path $root "scripts\validate_portable_dist.py"
 $iconScript = Join-Path $root "scripts\generate_app_icon.py"
+$dfModelScript = Join-Path $root "scripts\fetch_deepfilternet_model.py"
 $iconOutput = Join-Path $root "assets\app_icon_v01.ico"
 
 if (-not $BundledModelDir) {
@@ -40,9 +42,17 @@ try {
     }
 
     & $venvPython -m pip install --upgrade pip
+    & $venvPython -m pip install --index-url $TorchIndexUrl torch==2.11.0 torchaudio==2.11.0
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install CUDA-enabled torch/torchaudio."
+    }
     & $venvPython -m pip install -r requirements-transcribe.txt pyinstaller pillow
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to install build dependencies."
+    }
+    $dfModelDir = (& $venvPython $dfModelScript --print-path).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $dfModelDir) {
+        throw "DeepFilterNet model fetch failed."
     }
     & $venvPython $iconScript
     if ($LASTEXITCODE -ne 0) {
@@ -52,6 +62,7 @@ try {
         throw "Generated icon missing: $iconOutput"
     }
     $env:TRANSCRIBE_BUNDLED_MODEL_DIR = $BundledModelDir
+    $env:TRANSCRIBE_DF_MODEL_DIR = $dfModelDir
     if (Test-Path $distRoot) {
         Remove-Item -Recurse -Force $distRoot
     }
@@ -86,6 +97,7 @@ try {
     Write-Host ""
     Write-Host "Build completed. Output: $releaseDistRoot"
     Write-Host "Bundled model: $BundledModelDir"
+    Write-Host "Bundled DeepFilterNet model: $dfModelDir"
     Write-Host "Icon: $iconOutput"
     Write-Host "Validation manifest: $(Join-Path $releaseDistRoot 'portable-manifest.txt')"
 }

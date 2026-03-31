@@ -4,12 +4,13 @@ import sys
 from pathlib import Path
 
 from app.transcribe.env import (
+    build_ai_not_ready_user_message,
     build_environment_report_lines,
     build_not_ready_user_message,
     inspect_runtime_environment,
 )
-from app.transcribe.runtime_paths import resolve_faster_whisper_asset, resolve_model_source
-from app.transcribe.types import ModelResolution
+from app.transcribe.runtime_paths import resolve_deepfilternet_model_source, resolve_faster_whisper_asset, resolve_model_source
+from app.transcribe.types import EnvironmentCheck, ModelResolution
 
 
 def test_resolve_model_source_prefers_bundled_portable(monkeypatch, tmp_path: Path) -> None:
@@ -148,3 +149,39 @@ def test_inspect_runtime_environment_flags_missing_vad_asset(monkeypatch, tmp_pa
     assert "VAD asset: missing" in report
     not_ready_message = build_not_ready_user_message(environment)
     assert "silero_vad_v6.onnx" in not_ready_message
+
+
+def test_resolve_deepfilternet_model_source_prefers_bundled_portable(monkeypatch, tmp_path: Path) -> None:
+    bundled = tmp_path / "portable" / "models" / "deepfilternet" / "DeepFilterNet3"
+    bundled.mkdir(parents=True)
+    (bundled / "config.ini").write_text("[model]\n", encoding="utf-8")
+
+    monkeypatch.setattr("app.transcribe.runtime_paths.resolve_portable_root", lambda: bundled.parents[2])
+    monkeypatch.setattr("app.transcribe.runtime_paths.resolve_packaged_root", lambda: bundled.parents[2])
+
+    resolution = resolve_deepfilternet_model_source()
+
+    assert resolution.source_kind == "bundled_portable"
+    assert Path(resolution.resolved_path) == bundled.resolve()
+
+
+def test_build_ai_not_ready_user_message_mentions_cuda_and_model() -> None:
+    environment = EnvironmentCheck(
+        python_version="3.11.9",
+        faster_whisper_available=True,
+        ctranslate2_available=True,
+        av_available=True,
+        nvidia_gpu_visible=True,
+        cuda_runtime_ok=True,
+        required_dlls_visible=True,
+        torch_available=True,
+        ai_errors=(
+            "DeepFilterNet package is not installed.",
+            "DeepFilterNet GPU runtime is not available (torch CUDA is unavailable).",
+            "DeepFilterNet model bundle/cache is missing.",
+        ),
+    )
+    message = build_ai_not_ready_user_message(environment)
+    assert "DeepFilterNet" in message
+    assert "CUDA-enabled PyTorch" in message
+    assert "DeepFilterNet3" in message

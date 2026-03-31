@@ -17,6 +17,7 @@ DEFAULT_BEAM_SIZE = 7
 DEFAULT_VAD_FILTER = True
 DEFAULT_WORD_TIMESTAMPS = True
 DEFAULT_CONDITION_ON_PREVIOUS_TEXT = False
+DEFAULT_ADD_AI_ENHANCE = False
 RUN_MODE_SINGLE_RAW = "single_raw"
 RUN_MODE_QUAD_COMPARE = "quad_compare"
 RUN_MODE_TRIPLE_COMPARE = "triple_compare"
@@ -25,6 +26,8 @@ PREPROCESS_PROFILE_SPEECH_ENHANCE = "speech_enhance"
 PREPROCESS_PROFILE_UNIVERSAL_BALANCED = "universal_balanced"
 PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS = "far_field_voice_focus"
 PREPROCESS_PROFILE_NOISY_MEETING_MULTISPEAKER = "noisy_meeting_multispeaker"
+PREPROCESS_PROFILE_AI_UNIVERSAL = "ai_universal"
+PREPROCESS_PROFILE_AI_FAR_FIELD = "ai_far_field"
 
 
 @dataclass(slots=True)
@@ -43,6 +46,7 @@ class TranscriptionRequest:
     vad_filter: bool = DEFAULT_VAD_FILTER
     word_timestamps: bool = DEFAULT_WORD_TIMESTAMPS
     condition_on_previous_text: bool = DEFAULT_CONDITION_ON_PREVIOUS_TEXT
+    add_ai_enhance: bool = DEFAULT_ADD_AI_ENHANCE
     preprocess_enabled: bool = False
     preprocess_profile: str = PREPROCESS_PROFILE_OFF
     preprocess_keep_temp: bool = False
@@ -80,6 +84,8 @@ class TranscriptionRequest:
             PREPROCESS_PROFILE_UNIVERSAL_BALANCED,
             PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS,
             PREPROCESS_PROFILE_NOISY_MEETING_MULTISPEAKER,
+            PREPROCESS_PROFILE_AI_UNIVERSAL,
+            PREPROCESS_PROFILE_AI_FAR_FIELD,
         }:
             raise ValueError(f"Unsupported preprocess_profile: {self.preprocess_profile}")
 
@@ -142,6 +148,15 @@ class EnvironmentCheck:
     model_path_hint: str = ""
     vad_asset_present: bool = False
     vad_asset_path: str = ""
+    deepfilternet_available: bool = False
+    torch_available: bool = False
+    torchaudio_available: bool = False
+    ai_cuda_available: bool = False
+    ai_model_source_kind: str = ""
+    ai_model_path_hint: str = ""
+    ai_model_present: bool = False
+    ai_errors: tuple[str, ...] = ()
+    ai_warnings: tuple[str, ...] = ()
     portable_root: str = ""
     warnings: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()
@@ -156,6 +171,17 @@ class EnvironmentCheck:
             and self.cuda_runtime_ok
             and self.required_dlls_visible
             and not self.errors
+        )
+
+    @property
+    def ai_ready(self) -> bool:
+        return (
+            self.deepfilternet_available
+            and self.torch_available
+            and self.torchaudio_available
+            and self.ai_cuda_available
+            and self.ai_model_present
+            and not self.ai_errors
         )
 
 
@@ -188,6 +214,9 @@ class PreprocessProfileDefinition:
     arnndn_mix: float | None = None
     post_filters: tuple[str, ...] = ()
     supports_single_mode: bool = False
+    direct_preprocess_supported: bool = True
+    derived_from_profile_id: str = ""
+    ai_enhance_backend: str = ""
 
 
 @dataclass(slots=True)
@@ -233,3 +262,6 @@ class TripleCompareProfileResult:
     transcript: TranscriptionRunResult | None = None
     success: bool = False
     error_text: str = ""
+    processing_summary: str = ""
+    ai_enhance_applied: bool = False
+    ai_enhance_elapsed_seconds: float = 0.0

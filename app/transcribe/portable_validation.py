@@ -14,6 +14,7 @@ class PortableDistributionReport:
     dist_root: Path
     exe_path: Path
     model_dir: Path
+    ai_model_dir: Path
     asset_path: Path
     vad_asset_path: Path
     helper_mode: str
@@ -34,6 +35,10 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         dist_root / "models" / "large-v3",
         dist_root / "_internal" / "models" / "large-v3",
     ]
+    ai_model_candidates = [
+        dist_root / "models" / "deepfilternet" / "DeepFilterNet3",
+        dist_root / "_internal" / "models" / "deepfilternet" / "DeepFilterNet3",
+    ]
     asset_candidates = [
         dist_root / "app" / "transcribe" / "assets" / "std.rnnn",
         dist_root / "_internal" / "app" / "transcribe" / "assets" / "std.rnnn",
@@ -43,12 +48,14 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         dist_root / "_internal" / "faster_whisper" / "assets" / "silero_vad_v6.onnx",
     ]
     model_dir = next((path for path in model_candidates if (path / "model.bin").exists()), model_candidates[0])
+    ai_model_dir = next((path for path in ai_model_candidates if (path / "config.ini").exists()), ai_model_candidates[0])
     asset_path = next((path for path in asset_candidates if path.exists()), asset_candidates[0])
     vad_asset_path = next((path for path in vad_asset_candidates if path.exists()), vad_asset_candidates[0])
     report = PortableDistributionReport(
         dist_root=dist_root,
         exe_path=exe_path,
         model_dir=model_dir,
+        ai_model_dir=ai_model_dir,
         asset_path=asset_path,
         vad_asset_path=vad_asset_path,
         helper_mode="same-exe --worker-helper/--preprocess-helper",
@@ -58,6 +65,8 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         report.missing_items.append("TranscriptGpuApp.exe")
     if not (model_dir / "model.bin").exists():
         report.missing_items.append("models/large-v3/model.bin")
+    if not (ai_model_dir / "config.ini").exists():
+        report.missing_items.append("models/deepfilternet/DeepFilterNet3/config.ini")
     if not asset_path.exists():
         report.missing_items.append("app/transcribe/assets/std.rnnn")
     if not vad_asset_path.exists():
@@ -99,6 +108,7 @@ def render_portable_distribution_report(report: PortableDistributionReport) -> s
         f"Dist root: {report.dist_root}",
         f"Executable: {report.exe_path}",
         f"Bundled model: {report.model_dir}",
+        f"Bundled DeepFilterNet model: {report.ai_model_dir}",
         f"ARNNDN asset: {report.asset_path}",
         f"VAD asset: {report.vad_asset_path}",
         f"Helper entry mode: {report.helper_mode}",

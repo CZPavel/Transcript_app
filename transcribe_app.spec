@@ -8,7 +8,11 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 
 root = Path(os.getcwd()).resolve()
 icon_path = root / "assets" / "app_icon_v01.ico"
-hiddenimports = collect_submodules("av") + ["faster_whisper", "ctranslate2"]
+hiddenimports = (
+    collect_submodules("av")
+    + collect_submodules("df")
+    + ["faster_whisper", "ctranslate2", "torch", "torchaudio", "deepfilterlib"]
+)
 binaries = []
 for package_name in ("nvidia.cublas.bin", "nvidia.cudnn.bin", "nvidia.cuda_runtime.bin"):
     try:
@@ -35,11 +39,19 @@ bundled_model_dir = Path(
         str(Path.home() / ".cache" / "faster-whisper-large-v3-direct"),
     )
 ).expanduser()
+bundled_df_model_dir = Path(
+    os.environ.get(
+        "TRANSCRIBE_DF_MODEL_DIR",
+        str(Path.home() / "AppData" / "Local" / "DeepFilterNet" / "DeepFilterNet" / "Cache" / "DeepFilterNet3"),
+    )
+).expanduser()
 datas = [
     (str(root / "app" / "transcribe" / "assets" / "std.rnnn"), "app/transcribe/assets"),
 ]
 datas += collect_data_files("faster_whisper", includes=["assets/*"])
+datas += collect_data_files("df")
 datas += collect_tree(bundled_model_dir, "models/large-v3")
+datas += collect_tree(bundled_df_model_dir, "models/deepfilternet/DeepFilterNet3")
 
 a = Analysis(
     ["app/transcribe_main.py"],

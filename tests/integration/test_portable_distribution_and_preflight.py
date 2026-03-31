@@ -25,6 +25,26 @@ def _not_ready_env() -> EnvironmentCheck:
     )
 
 
+def _base_ready_env(*, ai_ready: bool) -> EnvironmentCheck:
+    return EnvironmentCheck(
+        python_version="3.11.9",
+        faster_whisper_available=True,
+        ctranslate2_available=True,
+        av_available=True,
+        nvidia_gpu_visible=True,
+        cuda_runtime_ok=True,
+        required_dlls_visible=True,
+        gpu_name="RTX Test",
+        gpu_driver="999.99",
+        deepfilternet_available=ai_ready,
+        torch_available=ai_ready,
+        torchaudio_available=ai_ready,
+        ai_cuda_available=ai_ready,
+        ai_model_present=ai_ready,
+        ai_errors=() if ai_ready else ("DeepFilterNet package is not installed.",),
+    )
+
+
 def test_gui_blocks_start_when_environment_not_ready(monkeypatch) -> None:
     try:
         app = TranscriptGpuApp(startup_check=False)
@@ -48,6 +68,8 @@ def test_inspect_portable_distribution_reports_expected_bundle(tmp_path: Path) -
     dist_root = tmp_path / "TranscriptGpuApp"
     (dist_root / "models" / "large-v3").mkdir(parents=True)
     (dist_root / "models" / "large-v3" / "model.bin").write_bytes(b"model")
+    (dist_root / "models" / "deepfilternet" / "DeepFilterNet3").mkdir(parents=True)
+    (dist_root / "models" / "deepfilternet" / "DeepFilterNet3" / "config.ini").write_text("[model]\n")
     (dist_root / "app" / "transcribe" / "assets").mkdir(parents=True)
     (dist_root / "app" / "transcribe" / "assets" / "std.rnnn").write_bytes(b"arnndn")
     (dist_root / "faster_whisper" / "assets").mkdir(parents=True)
@@ -70,6 +92,8 @@ def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -
     dist_root = tmp_path / "TranscriptGpuApp"
     (dist_root / "models" / "large-v3").mkdir(parents=True)
     (dist_root / "models" / "large-v3" / "model.bin").write_bytes(b"model")
+    (dist_root / "models" / "deepfilternet" / "DeepFilterNet3").mkdir(parents=True)
+    (dist_root / "models" / "deepfilternet" / "DeepFilterNet3" / "config.ini").write_text("[model]\n")
     (dist_root / "app" / "transcribe" / "assets").mkdir(parents=True)
     (dist_root / "app" / "transcribe" / "assets" / "std.rnnn").write_bytes(b"arnndn")
     (dist_root / "TranscriptGpuApp.exe").write_bytes(b"exe")
@@ -82,3 +106,32 @@ def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -
 
     assert report.ready is False
     assert "faster_whisper/assets/silero_vad_v6.onnx" in report.missing_items
+
+
+def test_gui_blocks_add_ai_enhance_when_ai_runtime_not_ready(monkeypatch, tmp_path: Path) -> None:
+    try:
+        app = TranscriptGpuApp(startup_check=False)
+    except tk.TclError as exc:
+        pytest.skip(f"Tk not available in this environment: {exc}")
+
+    captured: list[tuple[str, str]] = []
+    monkeypatch.setattr("app.transcribe_gui.messagebox.showerror", lambda title, message: captured.append((title, message)))
+    try:
+        input_path = tmp_path / "meeting.mp3"
+        input_path.write_bytes(b"fake")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+
+        app._handle_environment(_base_ready_env(ai_ready=False))
+        app.var_input.set(str(input_path))
+        app.var_output_dir.set(str(out_dir))
+        app.var_processing_mode.set("quad_compare")
+        app.var_add_ai_enhance.set(True)
+        app._update_processing_mode_ui()
+
+        assert str(app.btn_start.cget("state")) == tk.DISABLED
+        app._start()
+        assert captured
+        assert "Add AI Enhance" in captured[0][1]
+    finally:
+        app.destroy()

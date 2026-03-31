@@ -110,3 +110,56 @@ Recommended checks:
 - run `nvidia-smi`
 - compare total VRAM to the app thresholds
 - inspect the run log and sample log in `docs/samples/portable-gpu-oom.log`
+
+## 7) Add AI Enhance is unavailable / blocked
+
+Symptom:
+
+- `Add AI Enhance` is disabled by policy or Start stays blocked when it is enabled
+- env report shows:
+  - `AI Enhance: NOT READY`
+
+Typical causes:
+
+- `df` / DeepFilterNet package missing
+- `torch` or `torchaudio` missing
+- CPU-only PyTorch installed
+- DeepFilterNet model bundle/cache missing
+- portable EXE folder missing `models\deepfilternet\DeepFilterNet3`
+
+Checks:
+
+- run:
+  - `TranscriptGpuApp.exe --env-report`
+- confirm the report contains:
+  - `AI Enhance: READY`
+- in portable mode confirm:
+  - `models\deepfilternet\DeepFilterNet3\config.ini`
+- in build/source mode confirm:
+  - CUDA-enabled `torch` / `torchaudio` are installed, not CPU-only wheels
+
+Current behavior:
+
+- the base app can still run RAW transcript, Speech enhancement, and standard 4-branch Quad Compare
+- only the AI-expanded compare run is blocked until the DeepFilterNet runtime is ready
+
+## 8) AI compare branch failed but Quad Compare still produced Markdown
+
+Symptom:
+
+- `AI_UNIVERSAL` or `AI_FAR_FIELD` is marked as failed in the Markdown
+- the compare output still exists
+
+Current behavior:
+
+- this is expected by design
+- the original 4 base branches remain the core success gate
+- AI branches are additive and may fail without destroying an otherwise successful compare run
+
+Checks:
+
+- inspect the run log for:
+  - `WARNING: Quad Compare profile AI_UNIVERSAL failed`
+  - or `WARNING: Quad Compare profile AI_FAR_FIELD failed`
+- inspect the Markdown for:
+  - `_(profile failed)_`

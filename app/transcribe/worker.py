@@ -7,15 +7,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from .ai_enhancement import AiEnhancementResult, run_ai_enhance_subprocess
 from .audio import AudioMetadata, probe_audio_metadata
 from .compare_markdown import choose_anchor_profile, render_quad_compare_markdown
 from .env import inspect_runtime_environment
 from .formatting import build_primary_output_path, format_raw_segment_line
-from .preprocess_profiles import QUAD_COMPARE_PROFILE_IDS, get_preprocess_profile
+from .preprocess_profiles import QUAD_COMPARE_BASE_PROFILE_IDS, build_quad_compare_profile_ids, get_preprocess_profile
 from .preprocessing import build_preprocess_plan, cleanup_job_temp_dir, create_job_temp_dir, run_preprocess_subprocess
 from .service import FasterWhisperService, should_retry_with_int8_float16
 from .types import (
     FALLBACK_COMPUTE_TYPE,
+    PREPROCESS_PROFILE_AI_FAR_FIELD,
+    PREPROCESS_PROFILE_AI_UNIVERSAL,
     PREPROCESS_PROFILE_OFF,
     RUN_MODE_QUAD_COMPARE,
     RUN_MODE_TRIPLE_COMPARE,
@@ -57,6 +60,7 @@ class TranscriptionWorker(threading.Thread):
         metadata_probe: Callable[[Path], AudioMetadata] = probe_audio_metadata,
         service_factory: Callable[[TranscriptionRequest], FasterWhisperService] = FasterWhisperService,
         preprocessor: Callable[..., PreprocessResult] = run_preprocess_subprocess,
+        ai_enhancer: Callable[..., AiEnhancementResult] = run_ai_enhance_subprocess,
     ) -> None:
         super().__init__(daemon=True)
         self.request = request
@@ -65,6 +69,7 @@ class TranscriptionWorker(threading.Thread):
         self.metadata_probe = metadata_probe
         self.service_factory = service_factory
         self.preprocessor = preprocessor
+        self.ai_enhancer = ai_enhancer
         self._stop_event = threading.Event()
         self._phase_started = time.monotonic()
         self._job_temp_dir: Path | None = None
@@ -252,35 +257,72 @@ class TranscriptionWorker(threading.Thread):
         )
         self._emit_log(f"Output target: {output_path}")
         self._emit_log("Quad Compare mode enabled.")
+        self._emit_log(f"Add AI Enhance: {'enabled' if self.request.add_ai_enhance else 'disabled'}")
 
         profile_results: list[TripleCompareProfileResult] = []
         service_cache: dict[str, FasterWhisperService] = {}
         current_compute_type = self.request.compute_type
+        compare_profile_ids = build_quad_compare_profile_ids(self.request.add_ai_enhance)
+        total_profiles = len(compare_profile_ids)
+        base_preprocess_results: dict[str, PreprocessResult] = {}
 
-        for index, profile_id in enumerate(QUAD_COMPARE_PROFILE_IDS, start=1):
+        for index, profile_id in enumerate(compare_profile_ids, start=1):
             self._raise_if_stopped()
             profile = get_preprocess_profile(profile_id)
             result = TripleCompareProfileResult(profile=profile)
             try:
-                preprocess_result = self._run_preprocess_step(
-                    profile_id=profile_id,
-                    step_label=f"Preprocessing {index}/4 ({profile.short_heading})",
-                    step_message=f"Quad Compare: preprocessing {index}/4 ({profile.short_heading})...",
-                    audio_duration=audio_duration,
-                    profile_subdir=profile.profile_id,
-                )
-                result.plan = preprocess_result.plan
-                self._emit_log(f"{profile.short_heading}: preprocessing chain: {preprocess_result.plan.effective_filter_chain}")
-                self._emit_log(f"{profile.short_heading}: preprocessing time: {preprocess_result.elapsed_seconds:.1f}s")
-                if preprocess_result.plan.degraded:
-                    self._emit_log(f"WARNING: {profile.short_heading}: ARNNDN model unavailable; used fallback chain.")
+                if profile.profile_id in {PREPROCESS_PROFILE_AI_UNIVERSAL, PREPROCESS_PROFILE_AI_FAR_FIELD}:
+                    base_profile_id = profile.derived_from_profile_id
+                    base_preprocess = base_preprocess_results[base_profile_id]
+                    result.plan = base_preprocess.plan
+                    ai_output_path = (
+                        self._ensure_job_temp_dir()
+                        / profile.profile_id
+                        / f"{self.request.input_path.stem}.ai_enhanced.wav"
+                    )
+                    ai_result = self._run_ai_enhance_step(
+                        input_audio_path=base_preprocess.output_path,
+                        output_audio_path=ai_output_path,
+                        profile_id=profile.profile_id,
+                        step_label=f"AI Enhance {index}/{total_profiles} ({profile.short_heading})",
+                        step_message=f"Quad Compare: AI enhancing {index}/{total_profiles} ({profile.short_heading})...",
+                    )
+                    result.ai_enhance_applied = True
+                    result.ai_enhance_elapsed_seconds = ai_result.elapsed_seconds
+                    result.processing_summary = (
+                        f"{base_preprocess.plan.effective_filter_chain} -> {ai_result.backend}"
+                        if base_preprocess.plan.effective_filter_chain
+                        else ai_result.backend
+                    )
+                    self._emit_log(
+                        f"{profile.short_heading}: AI enhancement backend={ai_result.backend} time={ai_result.elapsed_seconds:.1f}s"
+                    )
+                    transcription_input = ai_result.output_path
+                else:
+                    preprocess_result = self._run_preprocess_step(
+                        profile_id=profile_id,
+                        step_label=f"Preprocessing {index}/{total_profiles} ({profile.short_heading})",
+                        step_message=f"Quad Compare: preprocessing {index}/{total_profiles} ({profile.short_heading})...",
+                        audio_duration=audio_duration,
+                        profile_subdir=profile.profile_id,
+                    )
+                    base_preprocess_results[profile_id] = preprocess_result
+                    result.plan = preprocess_result.plan
+                    result.processing_summary = preprocess_result.plan.effective_filter_chain
+                    self._emit_log(
+                        f"{profile.short_heading}: preprocessing chain: {preprocess_result.plan.effective_filter_chain}"
+                    )
+                    self._emit_log(f"{profile.short_heading}: preprocessing time: {preprocess_result.elapsed_seconds:.1f}s")
+                    if preprocess_result.plan.degraded:
+                        self._emit_log(f"WARNING: {profile.short_heading}: ARNNDN model unavailable; used fallback chain.")
+                    transcription_input = preprocess_result.output_path
 
                 transcript_result, current_compute_type = self._transcribe_with_retry(
-                    audio_path=preprocess_result.output_path,
+                    audio_path=transcription_input,
                     audio_duration=audio_duration,
                     preprocess_state=profile.short_heading,
-                    step_label=f"Transcribing {index}/4 ({profile.short_heading})",
-                    step_message=f"Quad Compare: transcribing {index}/4 ({profile.short_heading})...",
+                    step_label=f"Transcribing {index}/{total_profiles} ({profile.short_heading})",
+                    step_message=f"Quad Compare: transcribing {index}/{total_profiles} ({profile.short_heading})...",
                     service_cache=service_cache,
                     preferred_compute_type=current_compute_type,
                 )
@@ -290,17 +332,20 @@ class TranscriptionWorker(threading.Thread):
                 raise
             except Exception as exc:
                 if result.plan is None:
-                    result.plan = build_preprocess_plan(enabled=True, profile=profile.profile_id)
+                    if profile.direct_preprocess_supported:
+                        result.plan = build_preprocess_plan(enabled=True, profile=profile.profile_id)
                 result.error_text = str(exc)
                 self._emit_log(f"WARNING: Quad Compare profile {profile.short_heading} failed: {exc}")
             profile_results.append(result)
 
-        success_count = sum(1 for item in profile_results if item.success)
-        if success_count < 3:
+        base_results = [item for item in profile_results if item.profile.profile_id in QUAD_COMPARE_BASE_PROFILE_IDS]
+        base_success_count = sum(1 for item in base_results if item.success)
+        if base_success_count < 3:
             raise RuntimeError(
                 "Quad Compare failed: fewer than 3 profiles completed successfully."
             )
-        if success_count < len(QUAD_COMPARE_PROFILE_IDS):
+        total_success_count = sum(1 for item in profile_results if item.success)
+        if total_success_count < len(compare_profile_ids):
             self._emit_log(
                 "WARNING: Quad Compare completed partially; Markdown will mark failed profile(s)."
             )
@@ -374,6 +419,33 @@ class TranscriptionWorker(threading.Thread):
                     indeterminate=False,
                 ),
             )
+        )
+
+    def _run_ai_enhance_step(
+        self,
+        *,
+        input_audio_path: Path,
+        output_audio_path: Path,
+        profile_id: str,
+        step_label: str,
+        step_message: str,
+    ) -> AiEnhancementResult:
+        self._raise_if_stopped()
+        output_audio_path.parent.mkdir(parents=True, exist_ok=True)
+        self._begin_phase(
+            "ai-enhance",
+            message=step_message,
+            phase_label=step_label,
+            model_state="Not loaded",
+            preprocess_state=profile_id,
+            indeterminate=True,
+        )
+        return self.ai_enhancer(
+            input_path=input_audio_path,
+            output_path=output_audio_path,
+            run_id=self.request.run_id,
+            debug_log_path=self.request.debug_log_path,
+            stop_callback=self._raise_if_stopped,
         )
 
     def _run_preprocess_step(

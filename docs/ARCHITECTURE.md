@@ -9,7 +9,8 @@ The app is designed around a simple operator story:
 3. choose processing mode and language strategy
 4. pass GPU preflight
 5. run transcription or compare mode
-6. collect either a RAW transcript or a GPT-ready compare Markdown
+6. optionally extend Quad Compare with DeepFilterNet-derived AI branches
+7. collect either a RAW transcript or a GPT-ready compare Markdown
 
 ## High-level runtime flow
 
@@ -22,8 +23,9 @@ The app is designed around a simple operator story:
 3. GUI starts an isolated transcription helper subprocess.
 4. Helper runs `TranscriptionWorker` and streams progress events back via JSON lines.
 5. Optional preprocessing runs through a second isolated helper subprocess.
-6. Transcription writes to a `.partial` file and atomically promotes to final output on success.
-7. GUI updates status, progress, logs, detected language info, and recovered-completion behavior.
+6. Optional DeepFilterNet enhancement for `AI_UNIVERSAL` / `AI_FAR_FIELD` runs through its own isolated helper subprocess.
+7. Transcription writes to a `.partial` file and atomically promotes to final output on success.
+8. GUI updates status, progress, logs, detected language info, and recovered-completion behavior.
 
 ## Main components
 
@@ -32,10 +34,12 @@ The app is designed around a simple operator story:
 - `app/transcribe_gui.py`
 - handles operator workflow, status lines, progressbar, run log path, and user-facing errors
 - blocks Start when the GPU runtime is not ready
+- blocks `Add AI Enhance` runs when the DeepFilterNet runtime is not ready
 - exposes:
   - processing mode
   - language strategy
   - advanced faster-whisper tuning
+  - `Add AI Enhance` inside Quad Compare only
 
 ### Core transcription runtime
 
@@ -53,6 +57,7 @@ Responsibilities:
 - output formatting
 - fallback from `float16` to `int8_float16`
 - Quad Compare orchestration
+- derived AI-compare orchestration for `AI_UNIVERSAL` and `AI_FAR_FIELD`
 - per-profile language capture
 
 ### Helper IPC
@@ -82,6 +87,20 @@ Responsibilities:
 - run isolated enhancement helper
 - keep preprocessing failures separated from GUI stability concerns
 
+### AI enhancement
+
+- `app/transcribe/ai_enhancement.py`
+
+Responsibilities:
+
+- run DeepFilterNet in an isolated helper process
+- resolve bundled or cached `DeepFilterNet3` model assets
+- convert audio into a DeepFilterNet-compatible form when needed
+- produce derived WAV files for:
+  - `AI_UNIVERSAL`
+  - `AI_FAR_FIELD`
+- keep AI branch failures isolated so the base 4-branch Quad Compare can still complete
+
 ### Packaging and portable validation
 
 - `transcribe_app.spec`
@@ -93,6 +112,7 @@ Responsibilities:
 
 - generate the one-folder portable build
 - bundle the `large-v3` model
+- bundle the `DeepFilterNet3` model for `Add AI Enhance`
 - bundle CUDA runtime DLLs and `std.rnnn`
 - validate that the resulting folder is self-contained
 - support copied execution from another GPU-capable Windows workstation
@@ -116,3 +136,14 @@ Quad Compare contract:
 ```
 
 This file is intentionally structured for later consolidation in GPT, with aligned chunks and profile-specific transcript blocks.
+
+When `Add AI Enhance` is enabled, the same output expands to 6 ordered sections:
+
+- `ENHANCED`
+- `UNIVERSAL`
+- `FAR_FIELD`
+- `MEETING`
+- `AI_UNIVERSAL`
+- `AI_FAR_FIELD`
+
+`ENHANCED` remains the alignment anchor; the two AI branches are derived from the preprocessed `UNIVERSAL` and `FAR_FIELD` WAVs rather than re-running the original FFmpeg preprocessing from scratch.

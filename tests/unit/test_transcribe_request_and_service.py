@@ -201,6 +201,36 @@ def test_gui_build_request_supports_quad_compare_mode(tmp_path: Path) -> None:
         assert request.run_mode == RUN_MODE_QUAD_COMPARE
         assert request.preprocess_enabled is False
         assert request.preprocess_keep_temp is True
+        assert request.add_ai_enhance is False
+    finally:
+        app.destroy()
+
+
+def test_gui_build_request_add_ai_enhance_only_applies_to_quad_compare(tmp_path: Path) -> None:
+    try:
+        app = TranscriptGpuApp(startup_check=False)
+    except tk.TclError as exc:
+        pytest.skip(f"Tk not available in this environment: {exc}")
+
+    try:
+        input_path = tmp_path / "meeting.mp3"
+        input_path.write_bytes(b"fake")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+
+        app.var_input.set(str(input_path))
+        app.var_output_dir.set(str(out_dir))
+        app.var_add_ai_enhance.set(True)
+
+        raw_request = app._build_request()
+        assert raw_request.run_mode == RUN_MODE_SINGLE_RAW
+        assert raw_request.add_ai_enhance is False
+
+        app.var_processing_mode.set("quad_compare")
+        app._update_processing_mode_ui()
+        compare_request = app._build_request()
+        assert compare_request.run_mode == RUN_MODE_QUAD_COMPARE
+        assert compare_request.add_ai_enhance is True
     finally:
         app.destroy()
 

@@ -12,9 +12,11 @@ The transcript application is operational as a standalone GPU-first Windows app 
 - transcript-specific tests
 - advanced faster-whisper transcript tuning controls in the GUI
 - Quad Compare mode with 4 preprocessing profiles and a merged Markdown compare output
+- optional `Add AI Enhance` inside Quad Compare for two extra DeepFilterNet-derived branches
 - `speech_enhance` / `ENHANCED` is the primary Quad Compare anchor for chunk alignment and GPT consolidation
 - portable one-folder build pipeline with bundled `large-v3` model support
 - portable one-folder build now also bundles `faster_whisper/assets/silero_vad_v6.onnx`
+- portable/build flow now also expects bundled `DeepFilterNet3` model assets for AI-enhanced compare runs
 - GPU-only preflight with explicit no-GPU / CUDA / model-bundle / VRAM blocking errors
 - portable validation script and deployment docs
 
@@ -34,6 +36,13 @@ Rationale:
 - reduce repetition / hallucination risk on longer Czech meeting recordings
 
 The app remains faster-whisper only. WhisperX, tokens, diarization, and speaker labeling are intentionally out of scope for the current iteration.
+
+## AI branch success policy
+
+- the original 4 Quad Compare branches remain the core success gate
+- `AI_UNIVERSAL` and `AI_FAR_FIELD` are additive branches only
+- AI branch failure should not destroy an otherwise successful compare run
+- failed AI branches are surfaced as warnings and rendered as `_(profile failed)_` in the Markdown
 
 ## Known unresolved technical issue
 
@@ -61,7 +70,8 @@ This is now fixed in the packaging config, validation script, preflight report, 
 2. validate frozen EXE behavior on a second CUDA-equipped PC after copying the portable folder
 3. add stronger recovered-completion UI messaging
 4. use `scripts/compare_transcript_settings.py` on representative MP3 samples to validate whether the new default should stay permanent
-5. optionally add SRT export after runtime stability is satisfactory
+5. validate DeepFilterNet CUDA behavior in the frozen EXE on a second GPU-equipped PC
+6. optionally add SRT export after runtime stability is satisfactory
 
 ## Operational acceptance on this PC
 

@@ -42,6 +42,7 @@ def request_to_payload(request: TranscriptionRequest) -> dict[str, Any]:
         "vad_filter": request.vad_filter,
         "word_timestamps": request.word_timestamps,
         "condition_on_previous_text": request.condition_on_previous_text,
+        "add_ai_enhance": request.add_ai_enhance,
         "preprocess_enabled": request.preprocess_enabled,
         "preprocess_profile": request.preprocess_profile,
         "preprocess_keep_temp": request.preprocess_keep_temp,
@@ -76,6 +77,7 @@ def request_from_payload(payload: dict[str, Any]) -> TranscriptionRequest:
         condition_on_previous_text=bool(
             payload.get("condition_on_previous_text", DEFAULT_CONDITION_ON_PREVIOUS_TEXT)
         ),
+        add_ai_enhance=bool(payload.get("add_ai_enhance", False)),
         preprocess_enabled=bool(payload.get("preprocess_enabled", False)),
         preprocess_profile=str(payload.get("preprocess_profile", "off")),
         preprocess_keep_temp=bool(payload.get("preprocess_keep_temp", False)),

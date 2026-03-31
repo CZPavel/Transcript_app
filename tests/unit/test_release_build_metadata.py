@@ -28,6 +28,8 @@ def test_spec_references_v01_icon_asset() -> None:
     assert "icon=str(icon_path)" in spec_text
     assert 'collect_data_files("faster_whisper"' in spec_text
     assert 'assets/*' in spec_text
+    assert 'collect_submodules("df")' in spec_text
+    assert 'models/deepfilternet/DeepFilterNet3' in spec_text
 
 
 def test_build_script_targets_versioned_dist_folder() -> None:
@@ -37,3 +39,5 @@ def test_build_script_targets_versioned_dist_folder() -> None:
     assert "RELEASE_NOTES_V01.md" in script_text
     assert "generate_app_icon.py" in script_text
     assert "portable-manifest.txt" in script_text
+    assert "fetch_deepfilternet_model.py" in script_text
+    assert "download.pytorch.org/whl/cu128" in script_text

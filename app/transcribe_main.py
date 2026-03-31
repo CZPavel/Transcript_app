@@ -5,6 +5,7 @@ import json
 import sys
 from dataclasses import asdict
 
+from app.transcribe.ai_enhancement import run_ai_enhance_helper_cli
 from app.transcribe.env import build_environment_report_lines, inspect_runtime_environment
 from app.transcribe.helper_cli import run_worker_helper_cli
 from app.transcribe.preprocessing import run_preprocess_helper_cli
@@ -25,6 +26,8 @@ if __name__ == "__main__":
         raise SystemExit(0 if environment.ready else 2)
     if "--preprocess-helper" in sys.argv[1:]:
         raise SystemExit(run_preprocess_helper_cli(sys.argv[1:]))
+    if "--ai-enhance-helper" in sys.argv[1:]:
+        raise SystemExit(run_ai_enhance_helper_cli(sys.argv[1:]))
     if "--worker-helper" in sys.argv[1:]:
         raise SystemExit(run_worker_helper_cli(sys.argv[1:]))
     run_gui()

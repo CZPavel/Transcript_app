@@ -34,6 +34,8 @@ def build_preprocess_plan(
         return PreprocessPlan(enabled=False, profile=PREPROCESS_PROFILE_OFF)
 
     profile_def = get_preprocess_profile(profile)
+    if not profile_def.direct_preprocess_supported:
+        raise ValueError(f"Profile does not support direct preprocessing: {profile}")
 
     chain_parts = list(profile_def.pre_filters)
     degraded = False

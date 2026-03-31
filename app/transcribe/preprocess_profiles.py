@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from .types import (
+    PREPROCESS_PROFILE_AI_FAR_FIELD,
+    PREPROCESS_PROFILE_AI_UNIVERSAL,
     PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS,
     PREPROCESS_PROFILE_NOISY_MEETING_MULTISPEAKER,
     PREPROCESS_PROFILE_OFF,
@@ -86,14 +88,47 @@ PREPROCESS_PROFILES: dict[str, PreprocessProfileDefinition] = {
             "alimiter=limit=0.95",
         ),
     ),
+    PREPROCESS_PROFILE_AI_UNIVERSAL: PreprocessProfileDefinition(
+        profile_id=PREPROCESS_PROFILE_AI_UNIVERSAL,
+        short_heading="AI_UNIVERSAL",
+        display_name="ai_universal",
+        description="Universal balanced preprocessing followed by DeepFilterNet speech enhancement.",
+        filter_chain_template="universal_balanced -> DeepFilterNet",
+        consolidation_role="Use when UNIVERSAL still leaves background noise or masking around quieter speech.",
+        direct_preprocess_supported=False,
+        derived_from_profile_id=PREPROCESS_PROFILE_UNIVERSAL_BALANCED,
+        ai_enhance_backend="DeepFilterNet",
+    ),
+    PREPROCESS_PROFILE_AI_FAR_FIELD: PreprocessProfileDefinition(
+        profile_id=PREPROCESS_PROFILE_AI_FAR_FIELD,
+        short_heading="AI_FAR_FIELD",
+        display_name="ai_far_field",
+        description="Far-field preprocessing followed by DeepFilterNet speech enhancement.",
+        filter_chain_template="far_field_voice_focus -> DeepFilterNet",
+        consolidation_role="Use when distant speakers remain weak even after the standard FAR_FIELD rescue profile.",
+        direct_preprocess_supported=False,
+        derived_from_profile_id=PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS,
+        ai_enhance_backend="DeepFilterNet",
+    ),
 }
 
-QUAD_COMPARE_PROFILE_IDS: tuple[str, str, str, str] = (
+QUAD_COMPARE_BASE_PROFILE_IDS: tuple[str, str, str, str] = (
     PREPROCESS_PROFILE_SPEECH_ENHANCE,
     PREPROCESS_PROFILE_UNIVERSAL_BALANCED,
     PREPROCESS_PROFILE_FAR_FIELD_VOICE_FOCUS,
     PREPROCESS_PROFILE_NOISY_MEETING_MULTISPEAKER,
 )
+QUAD_COMPARE_PROFILE_IDS: tuple[str, str, str, str] = QUAD_COMPARE_BASE_PROFILE_IDS
+
+
+def build_quad_compare_profile_ids(add_ai_enhance: bool) -> tuple[str, ...]:
+    if not add_ai_enhance:
+        return QUAD_COMPARE_BASE_PROFILE_IDS
+    return (
+        *QUAD_COMPARE_BASE_PROFILE_IDS,
+        PREPROCESS_PROFILE_AI_UNIVERSAL,
+        PREPROCESS_PROFILE_AI_FAR_FIELD,
+    )
 
 
 def get_preprocess_profile(profile_id: str) -> PreprocessProfileDefinition:

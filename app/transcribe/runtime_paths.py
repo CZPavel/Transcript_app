@@ -132,5 +132,71 @@ def resolve_model_source(model_name: str = DEFAULT_MODEL_NAME) -> ModelResolutio
     )
 
 
+def bundled_deepfilternet_model_candidates(model_name: str = "DeepFilterNet3") -> list[Path]:
+    roots = [resolve_portable_root(), resolve_packaged_root()]
+    result: list[Path] = []
+    seen: set[str] = set()
+    for root in roots:
+        for candidate in (
+            root / "models" / "deepfilternet" / model_name,
+            root / "models" / model_name,
+            root / "_internal" / "models" / "deepfilternet" / model_name,
+        ):
+            key = str(candidate.resolve()).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(candidate.resolve())
+    return result
+
+
+def known_deepfilternet_model_cache_candidates(model_name: str = "DeepFilterNet3") -> list[Path]:
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    candidates: list[Path] = []
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "DeepFilterNet" / "DeepFilterNet" / "Cache" / model_name)
+    result: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        candidate = candidate.resolve()
+        key = str(candidate).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(candidate)
+    return result
+
+
+def resolve_deepfilternet_model_source(model_name: str = "DeepFilterNet3") -> ModelResolution:
+    for candidate in bundled_deepfilternet_model_candidates(model_name):
+        if candidate.exists() and (candidate / "config.ini").exists():
+            return ModelResolution(
+                resolved_path=str(candidate),
+                source_kind="bundled_portable",
+                local_only=True,
+            )
+    env_model_dir = os.environ.get("TRANSCRIBE_DF_MODEL_DIR", "").strip()
+    if env_model_dir:
+        candidate = Path(env_model_dir).expanduser().resolve()
+        if candidate.exists() and (candidate / "config.ini").exists():
+            return ModelResolution(
+                resolved_path=str(candidate),
+                source_kind="env",
+                local_only=True,
+            )
+    for candidate in known_deepfilternet_model_cache_candidates(model_name):
+        if candidate.exists() and (candidate / "config.ini").exists():
+            return ModelResolution(
+                resolved_path=str(candidate),
+                source_kind="known_cache",
+                local_only=True,
+            )
+    return ModelResolution(
+        resolved_path=model_name,
+        source_kind="alias",
+        local_only=False,
+    )
+
+
 def ffmpeg_escape_filter_path(path: Path) -> str:
     return str(path.resolve()).replace("\\", "/").replace(":", "\\:")

@@ -23,6 +23,7 @@ def test_request_roundtrip_payload(tmp_path: Path) -> None:
         debug_log_path=str(tmp_path / "běh.log"),
         language_strategy="mixed",
         language="",
+        add_ai_enhance=True,
         preprocess_enabled=True,
         preprocess_profile="speech_enhance",
         preprocess_keep_temp=True,
@@ -44,6 +45,7 @@ def test_request_from_payload_accepts_legacy_triple_compare_alias(tmp_path: Path
     )
     assert restored.run_mode == "quad_compare"
     assert restored.language_strategy == "force_en"
+    assert restored.add_ai_enhance is False
 
 
 def test_event_roundtrip_payload(tmp_path: Path) -> None:

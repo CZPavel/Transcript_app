@@ -7,6 +7,7 @@ Transcript_app is packaged as a **portable Windows folder app**:
 - bundled `faster_whisper` VAD asset `silero_vad_v6.onnx`
 - bundled speech-enhancement asset `std.rnnn`
 - bundled `large-v3` model under `models\large-v3`
+- bundled DeepFilterNet model under `models\deepfilternet\DeepFilterNet3`
 - custom application icon generated from the project PNG source
 
 Current release target:
@@ -21,6 +22,12 @@ The entire versioned folder is intended to be copied as-is to another Windows PC
 cd C:\VS_CODE_PROJECTS\Transcript_app
 .\scripts\build_transcribe_app.ps1
 ```
+
+The build script now also:
+
+- installs CUDA-enabled `torch` / `torchaudio` into the build venv
+- fetches the default DeepFilterNet model (`DeepFilterNet3`)
+- bundles that model into the portable folder for `Add AI Enhance`
 
 Optional custom model source:
 
@@ -42,6 +49,7 @@ dist\TranscriptGpuApp_V01\
   app\transcribe\assets\std.rnnn
   faster_whisper\assets\silero_vad_v6.onnx
   models\large-v3\model.bin
+  models\deepfilternet\DeepFilterNet3\config.ini
   ...
 ```
 
@@ -73,6 +81,7 @@ This app is **GPU-only**.
 - missing CUDA/cuDNN runtime -> Start is blocked
 - missing bundled model in frozen mode -> Start is blocked
 - missing bundled `faster_whisper` VAD asset -> Start is blocked
+- `Add AI Enhance` requested but DeepFilterNet runtime/model missing -> Start is blocked for that run
 - clearly insufficient VRAM -> Start is blocked
 
 Current thresholds:
@@ -84,6 +93,7 @@ Current thresholds:
 
 - The app prefers the **bundled portable model** before local cache paths.
 - The app also expects `faster_whisper\assets\silero_vad_v6.onnx` to be present in the portable folder because `vad_filter=True` is the default.
+- `Add AI Enhance` expects both a CUDA-enabled PyTorch/torchaudio runtime and a bundled `DeepFilterNet3` model.
 - Helper subprocesses in the frozen build reuse the same `TranscriptGpuApp.exe` with helper flags.
 - Portable distribution artifacts are **not committed** into GitHub; only source, docs, and sample logs are.
 - The V01 build uses a project-specific embedded EXE icon created from the source PNG with square padding.

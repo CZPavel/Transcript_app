@@ -13,6 +13,7 @@ import uuid
 from app.transcribe.audio import probe_audio_metadata
 from app.transcribe.debug_utils import summarize_error_for_ui
 from app.transcribe.env import (
+    build_ai_not_ready_user_message,
     build_environment_report_lines,
     build_not_ready_user_message,
     inspect_runtime_environment,
@@ -110,6 +111,7 @@ class TranscriptGpuApp(tk.Tk):
         self.var_word_timestamps = tk.BooleanVar(value=DEFAULT_WORD_TIMESTAMPS)
         self.var_condition_prev_text = tk.BooleanVar(value=DEFAULT_CONDITION_ON_PREVIOUS_TEXT)
         self.var_mode_description = tk.StringVar(value="")
+        self.var_add_ai_enhance = tk.BooleanVar(value=False)
 
     def _build_layout(self) -> None:
         root = ttk.Frame(self, padding=10)
@@ -177,7 +179,14 @@ class TranscriptGpuApp(tk.Tk):
             text="Keep temp enhanced WAV files (debug)",
             variable=self.var_keep_temp,
         )
-        self.chk_keep_temp.grid(row=2, column=0, columnspan=3, sticky="w", padx=4, pady=2)
+        self.chk_add_ai_enhance = ttk.Checkbutton(
+            frm_mode,
+            text="Add AI Enhance (DeepFilterNet for UNIVERSAL and FAR_FIELD)",
+            variable=self.var_add_ai_enhance,
+            command=self._update_processing_mode_ui,
+        )
+        self.chk_add_ai_enhance.grid(row=2, column=0, columnspan=3, sticky="w", padx=4, pady=2)
+        self.chk_keep_temp.grid(row=3, column=0, columnspan=3, sticky="w", padx=4, pady=2)
 
         frm_tuning = ttk.LabelFrame(frm_config, text="Transcript tuning", padding=10)
         frm_tuning.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
@@ -302,6 +311,7 @@ class TranscriptGpuApp(tk.Tk):
             self.var_condition_prev_text,
             self.var_processing_mode,
             self.var_language_strategy,
+            self.var_add_ai_enhance,
         ):
             variable.trace_add("write", lambda *_args: (self._set_fixed_profile_info(), self._refresh_output_target()))
 
@@ -321,17 +331,26 @@ class TranscriptGpuApp(tk.Tk):
             return RUN_MODE_SINGLE_RAW, True, PREPROCESS_PROFILE_SPEECH_ENHANCE
         return RUN_MODE_SINGLE_RAW, False, PREPROCESS_PROFILE_OFF
 
+    def _is_ai_compare_requested(self) -> bool:
+        return self.var_processing_mode.get() == GUI_MODE_QUAD_COMPARE and bool(self.var_add_ai_enhance.get())
+
     def _set_fixed_profile_info(self) -> None:
         run_mode, preprocess_enabled, _preprocess_profile = self._current_request_mode()
         language_strategy = self._current_language_strategy()
         cond_text = "on" if self.var_condition_prev_text.get() else "off"
         vad_text = "on" if self.var_vad_filter.get() else "off"
         words_text = "on" if self.var_word_timestamps.get() else "off"
-        mode_label = "Quad Compare" if run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE} else (
+        is_quad = run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}
+        mode_label = "Quad Compare" if is_quad else (
             "Speech enhancement" if preprocess_enabled else "Raw transcript"
         )
+        compare_bits = ""
+        if is_quad:
+            compare_bits = f" / branches={'6' if self._is_ai_compare_requested() else '4'}"
+            if self._is_ai_compare_requested():
+                compare_bits += " / AI=DeepFilterNet"
         self.var_profile.set(
-            f"{mode_label} / Whisper large-v3 / faster-whisper / lang={language_strategy_label(language_strategy)} / beam={self.var_beam_size.get()} / "
+            f"{mode_label}{compare_bits} / Whisper large-v3 / faster-whisper / lang={language_strategy_label(language_strategy)} / beam={self.var_beam_size.get()} / "
             f"vad={vad_text} / words={words_text} / prev_text={cond_text}"
         )
         if self.var_language_runtime.get().endswith("detected: -"):
@@ -348,22 +367,31 @@ class TranscriptGpuApp(tk.Tk):
     def _update_processing_mode_ui(self) -> None:
         mode = self.var_processing_mode.get()
         if mode == GUI_MODE_QUAD_COMPARE:
+            compare_branch_count = "6" if self._is_ai_compare_requested() else "4"
             self.var_mode_description.set(
-                "Runs 4 preprocessing profiles, 4 transcriptions, and produces one GPT-ready Markdown compare output. "
-                "Enhanced is used as the primary anchor for chunk alignment."
+                f"Runs {compare_branch_count} compare branches and produces one GPT-ready Markdown compare output. "
+                "Enhanced is used as the primary anchor for chunk alignment. "
+                "When Add AI Enhance is enabled, UNIVERSAL and FAR_FIELD are additionally processed through DeepFilterNet."
             )
+            self.chk_add_ai_enhance.grid()
+            self.chk_add_ai_enhance.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
             self.chk_keep_temp.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
         elif mode == GUI_MODE_ENHANCED:
             self.var_mode_description.set(
                 "Single enhanced run using the existing speech enhancement profile before transcription."
             )
+            self.chk_add_ai_enhance.grid_remove()
+            self.chk_add_ai_enhance.configure(state=tk.DISABLED)
             self.chk_keep_temp.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
         else:
             self.var_mode_description.set(
                 "Single direct transcription from the source MP3 without preprocessing."
             )
+            self.chk_add_ai_enhance.grid_remove()
+            self.chk_add_ai_enhance.configure(state=tk.DISABLED)
             self.chk_keep_temp.configure(state=tk.DISABLED if self.worker is None else tk.DISABLED)
         self._set_fixed_profile_info()
+        self._refresh_start_button_state()
 
     def _set_status(self, text: str) -> None:
         self.var_status.set(text)
@@ -491,6 +519,7 @@ class TranscriptGpuApp(tk.Tk):
             vad_filter=bool(self.var_vad_filter.get()),
             word_timestamps=bool(self.var_word_timestamps.get()),
             condition_on_previous_text=bool(self.var_condition_prev_text.get()),
+            add_ai_enhance=bool(self.var_add_ai_enhance.get()) if run_mode == RUN_MODE_QUAD_COMPARE else False,
             preprocess_enabled=preprocess_enabled,
             preprocess_profile=preprocess_profile,
             preprocess_keep_temp=bool(self.var_keep_temp.get())
@@ -510,6 +539,7 @@ class TranscriptGpuApp(tk.Tk):
         self.rad_mode_raw.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.rad_mode_enhanced.configure(state=tk.DISABLED if running else tk.NORMAL)
         self.rad_mode_quad.configure(state=tk.DISABLED if running else tk.NORMAL)
+        self.chk_add_ai_enhance.configure(state=tk.DISABLED if running else tk.NORMAL)
         if running:
             self.chk_keep_temp.configure(state=tk.DISABLED)
         else:
@@ -527,11 +557,16 @@ class TranscriptGpuApp(tk.Tk):
         self.btn_stop.configure(state=tk.NORMAL if running else tk.DISABLED)
 
     def _refresh_start_button_state(self) -> None:
+        if not hasattr(self, "btn_start"):
+            return
         if self.worker is not None or self._startup_check_running:
             self.btn_start.configure(state=tk.DISABLED)
             return
         environment = self._last_environment
         if environment is None or not environment.ready:
+            self.btn_start.configure(state=tk.DISABLED)
+            return
+        if self._is_ai_compare_requested() and not environment.ai_ready:
             self.btn_start.configure(state=tk.DISABLED)
             return
         self.btn_start.configure(state=tk.NORMAL)
@@ -570,6 +605,11 @@ class TranscriptGpuApp(tk.Tk):
         except Exception as exc:
             messagebox.showerror("Invalid input", str(exc))
             self._set_status("Validation failed.")
+            return
+        if request.add_ai_enhance and not self._last_environment.ai_ready:
+            self._set_status("AI enhancement runtime not ready.")
+            self.var_last_error.set(summarize_error_for_ui("; ".join(self._last_environment.ai_errors)))
+            messagebox.showerror("AI enhancement not ready", build_ai_not_ready_user_message(self._last_environment))
             return
         self.txt_logs.configure(state=tk.NORMAL)
         self.txt_logs.delete("1.0", tk.END)
@@ -617,6 +657,8 @@ class TranscriptGpuApp(tk.Tk):
         )
         if request.run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
             self._append_log("Quad Compare enabled.")
+            self._append_log(f"Add AI Enhance: {'enabled' if request.add_ai_enhance else 'disabled'}")
+            self._append_log(f"Quad Compare branches: {'6' if request.add_ai_enhance else '4'}")
         elif request.preprocess_enabled:
             self._append_log("Speech enhancement enabled.")
         else:
@@ -640,7 +682,7 @@ class TranscriptGpuApp(tk.Tk):
         driver = f" driver={env.gpu_driver}" if env.gpu_driver else ""
         vram_text = f" | VRAM={env.gpu_memory_total_mb} MB" if env.gpu_memory_total_mb is not None else ""
         self.var_environment.set(
-            f"{status} | Python {env.python_version} | model={env.model_source_kind or 'unknown'}"
+            f"{status} | Python {env.python_version} | model={env.model_source_kind or 'unknown'} | AI={'READY' if env.ai_ready else 'NOT READY'}"
         )
         self.var_gpu.set(f"{gpu}{driver}{vram_text}")
         self.var_last_error.set(summarize_error_for_ui("; ".join(env.errors)) if env.errors else "-")

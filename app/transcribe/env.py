@@ -7,7 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .runtime_paths import resolve_faster_whisper_asset, resolve_model_source, resolve_portable_root
+from .runtime_paths import (
+    resolve_deepfilternet_model_source,
+    resolve_faster_whisper_asset,
+    resolve_model_source,
+    resolve_portable_root,
+)
 from .types import EnvironmentCheck
 
 
@@ -138,6 +143,33 @@ def inspect_runtime_environment() -> EnvironmentCheck:
     model_resolution = resolve_model_source()
     vad_asset_path = resolve_faster_whisper_asset(REQUIRED_VAD_ASSET)
     vad_asset_present = vad_asset_path.exists()
+    deepfilternet_available = importlib.util.find_spec("df") is not None
+    torch_available = importlib.util.find_spec("torch") is not None
+    torchaudio_available = importlib.util.find_spec("torchaudio") is not None
+    ai_warnings: list[str] = []
+    ai_errors: list[str] = []
+    ai_cuda_available = False
+    if torch_available:
+        try:
+            import torch  # type: ignore
+
+            ai_cuda_available = bool(torch.cuda.is_available())
+        except Exception as exc:
+            ai_warnings.append(f"torch CUDA probe failed: {exc}")
+    else:
+        ai_warnings.append("PyTorch is not installed; AI enhancement is unavailable.")
+    ai_model_resolution = resolve_deepfilternet_model_source()
+    ai_model_present = bool(ai_model_resolution.resolved_path) and ai_model_resolution.source_kind != "alias"
+    if not deepfilternet_available:
+        ai_errors.append("DeepFilterNet package is not installed.")
+    if not torch_available:
+        ai_errors.append("PyTorch is not installed.")
+    if not torchaudio_available:
+        ai_errors.append("torchaudio is not installed.")
+    if torch_available and not ai_cuda_available:
+        ai_errors.append("DeepFilterNet GPU runtime is not available (torch CUDA is unavailable).")
+    if not ai_model_present:
+        ai_errors.append("DeepFilterNet model bundle/cache is missing.")
     portable_root = resolve_portable_root()
 
     if not faster_whisper_available:
@@ -193,6 +225,15 @@ def inspect_runtime_environment() -> EnvironmentCheck:
         model_path_hint=model_resolution.resolved_path,
         vad_asset_present=vad_asset_present,
         vad_asset_path=str(vad_asset_path),
+        deepfilternet_available=deepfilternet_available,
+        torch_available=torch_available,
+        torchaudio_available=torchaudio_available,
+        ai_cuda_available=ai_cuda_available,
+        ai_model_source_kind=ai_model_resolution.source_kind,
+        ai_model_path_hint=ai_model_resolution.resolved_path,
+        ai_model_present=ai_model_present,
+        ai_errors=tuple(ai_errors),
+        ai_warnings=tuple(ai_warnings),
         portable_root=str(portable_root),
         warnings=tuple(warnings),
         errors=tuple(errors),
@@ -223,6 +264,15 @@ def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
         f"{'present' if environment.vad_asset_present else 'missing'}"
         f"{f' | {environment.vad_asset_path}' if environment.vad_asset_path else ''}"
     )
+    lines.append(
+        "AI Enhance: "
+        f"{'READY' if environment.ai_ready else 'NOT READY'}"
+        f" | DeepFilterNet={environment.deepfilternet_available}"
+        f" | torch={environment.torch_available}"
+        f" | torchaudio={environment.torchaudio_available}"
+        f" | cuda={environment.ai_cuda_available}"
+        f"{f' | {environment.ai_model_source_kind} | {environment.ai_model_path_hint}' if environment.ai_model_path_hint else ''}"
+    )
     if environment.visible_dlls:
         lines.append(f"CUDA DLLs: {', '.join(Path(p).name for p in environment.visible_dlls)}")
     if environment.missing_dlls:
@@ -233,6 +283,12 @@ def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
     if environment.warnings:
         lines.append("Warnings:")
         lines.extend(f"- {item}" for item in environment.warnings)
+    if environment.ai_warnings:
+        lines.append("AI warnings:")
+        lines.extend(f"- {item}" for item in environment.ai_warnings)
+    if environment.ai_errors:
+        lines.append("AI issues:")
+        lines.extend(f"- {item}" for item in environment.ai_errors)
     return lines
 
 
@@ -259,4 +315,23 @@ def build_not_ready_user_message(environment: EnvironmentCheck) -> str:
     if hints:
         body.extend(["", "Suggested checks:"])
         body.extend(f"- {item}" for item in hints)
+    return "\n".join(body)
+
+
+def build_ai_not_ready_user_message(environment: EnvironmentCheck) -> str:
+    reasons = list(environment.ai_errors) or ["AI enhancement runtime is not ready."]
+    hints: list[str] = []
+    if not environment.deepfilternet_available:
+        hints.append("Install the DeepFilterNet package into the runtime/build environment.")
+    if not environment.torch_available or not environment.torchaudio_available:
+        hints.append("Install torch and torchaudio into the runtime/build environment.")
+    if environment.torch_available and not environment.ai_cuda_available:
+        hints.append("Use a CUDA-enabled PyTorch/torchaudio build; CPU-only torch is not sufficient for Add AI Enhance.")
+    if not environment.ai_model_present:
+        hints.append("Bundle or cache the DeepFilterNet default model (DeepFilterNet3) before enabling Add AI Enhance.")
+    hints.append("Review the run/session log and env-report for AI readiness details.")
+    body = ["Transcript_app cannot start Add AI Enhance because the AI runtime is not ready.", "", "Problems:"]
+    body.extend(f"- {item}" for item in reasons)
+    body.extend(["", "Suggested checks:"])
+    body.extend(f"- {item}" for item in hints)
     return "\n".join(body)
