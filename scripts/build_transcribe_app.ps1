@@ -10,14 +10,14 @@ $venvPath = Join-Path $root ".venv-transcribe-build"
 $venvPython = Join-Path $venvPath "Scripts\python.exe"
 $venvPyInstaller = Join-Path $venvPath "Scripts\pyinstaller.exe"
 $distRoot = Join-Path $root "dist\TranscriptGpuApp"
-$releaseDistRoot = Join-Path $root "dist\TranscriptGpuApp_V01"
+$releaseDistRoot = Join-Path $root "dist\TranscriptGpuApp_V02"
 $portableReadme = Join-Path $root "docs\README_FIRST.txt"
 $portableRunbook = Join-Path $root "docs\RUNBOOK_PORTABLE.md"
-$releaseNotes = Join-Path $root "docs\releases\V01.md"
+$releaseNotes = Join-Path $root "docs\releases\V02.md"
 $validatorScript = Join-Path $root "scripts\validate_portable_dist.py"
 $iconScript = Join-Path $root "scripts\generate_app_icon.py"
 $dfModelScript = Join-Path $root "scripts\fetch_deepfilternet_model.py"
-$iconOutput = Join-Path $root "assets\app_icon_v01.ico"
+$iconOutput = Join-Path $root "assets\app_icon_v02.ico"
 
 if (-not $BundledModelDir) {
     $BundledModelDir = Join-Path $env:USERPROFILE ".cache\faster-whisper-large-v3-direct"
@@ -82,7 +82,7 @@ try {
 
     Copy-Item $portableReadme -Destination (Join-Path $releaseDistRoot "README_FIRST.txt") -Force
     Copy-Item $portableRunbook -Destination (Join-Path $releaseDistRoot "RUNBOOK_PORTABLE.md") -Force
-    Copy-Item $releaseNotes -Destination (Join-Path $releaseDistRoot "RELEASE_NOTES_V01.md") -Force
+    Copy-Item $releaseNotes -Destination (Join-Path $releaseDistRoot "RELEASE_NOTES_V02.md") -Force
 
     & $venvPython $validatorScript $releaseDistRoot --write-report (Join-Path $releaseDistRoot "portable-manifest.txt")
     if ($LASTEXITCODE -ne 0) {

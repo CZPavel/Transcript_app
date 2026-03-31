@@ -13,11 +13,12 @@ from app.transcribe.portable_validation import (
     portable_validation_exit_code,
     render_portable_distribution_report,
 )
+from app.transcribe.release_info import PORTABLE_DIST_DIR_NAME
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("dist_root", nargs="?", default="dist/TranscriptGpuApp")
+    parser.add_argument("dist_root", nargs="?", default=f"dist/{PORTABLE_DIST_DIR_NAME}")
     parser.add_argument("--no-env-report", action="store_true")
     parser.add_argument("--write-report", default="")
     args = parser.parse_args()

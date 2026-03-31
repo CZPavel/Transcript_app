@@ -66,6 +66,10 @@ def test_inspect_runtime_environment_flags_insufficient_vram(monkeypatch, tmp_pa
         lambda: ModelResolution(resolved_path=str(model_dir), source_kind="bundled_portable", local_only=True),
     )
     monkeypatch.setattr("app.transcribe.env.resolve_portable_root", lambda: tmp_path / "portable")
+    monkeypatch.setattr(
+        "app.transcribe.env.probe_deepfilternet_runtime",
+        lambda: type("Probe", (), {"ready": True, "errors": ()})(),
+    )
 
     environment = inspect_runtime_environment()
 
@@ -103,6 +107,10 @@ def test_inspect_runtime_environment_requires_bundled_model_in_frozen_mode(monke
         lambda _name: tmp_path / "portable" / "faster_whisper" / "assets" / "silero_vad_v6.onnx",
     )
     monkeypatch.setattr("app.transcribe.env.resolve_portable_root", lambda: tmp_path / "portable")
+    monkeypatch.setattr(
+        "app.transcribe.env.probe_deepfilternet_runtime",
+        lambda: type("Probe", (), {"ready": True, "errors": ()})(),
+    )
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     environment = inspect_runtime_environment()
 
@@ -139,6 +147,10 @@ def test_inspect_runtime_environment_flags_missing_vad_asset(monkeypatch, tmp_pa
         lambda _name: tmp_path / "portable" / "faster_whisper" / "assets" / "silero_vad_v6.onnx",
     )
     monkeypatch.setattr("app.transcribe.env.resolve_portable_root", lambda: tmp_path / "portable")
+    monkeypatch.setattr(
+        "app.transcribe.env.probe_deepfilternet_runtime",
+        lambda: type("Probe", (), {"ready": True, "errors": ()})(),
+    )
 
     environment = inspect_runtime_environment()
 
@@ -174,9 +186,10 @@ def test_build_ai_not_ready_user_message_mentions_cuda_and_model() -> None:
         nvidia_gpu_visible=True,
         cuda_runtime_ok=True,
         required_dlls_visible=True,
+        ai_runtime_import_ok=False,
         torch_available=True,
         ai_errors=(
-            "DeepFilterNet package is not installed.",
+            "Required DeepFilterNet module missing or broken: df.deepfilternet3 (ModuleNotFoundError)",
             "DeepFilterNet GPU runtime is not available (torch CUDA is unavailable).",
             "DeepFilterNet model bundle/cache is missing.",
         ),
@@ -185,3 +198,61 @@ def test_build_ai_not_ready_user_message_mentions_cuda_and_model() -> None:
     assert "DeepFilterNet" in message
     assert "CUDA-enabled PyTorch" in message
     assert "DeepFilterNet3" in message
+    assert "df.deepfilternet3" in message
+
+
+def test_inspect_runtime_environment_flags_missing_deepfilternet_submodule(monkeypatch, tmp_path: Path) -> None:
+    model_dir = tmp_path / "models" / "large-v3"
+    model_dir.mkdir(parents=True)
+    (model_dir / "model.bin").write_bytes(b"model")
+    df_model_dir = tmp_path / "models" / "deepfilternet" / "DeepFilterNet3"
+    df_model_dir.mkdir(parents=True)
+    (df_model_dir / "config.ini").write_text("[model]\n", encoding="utf-8")
+    vad_asset = tmp_path / "portable" / "faster_whisper" / "assets" / "silero_vad_v6.onnx"
+    vad_asset.parent.mkdir(parents=True, exist_ok=True)
+    vad_asset.write_bytes(b"vad")
+
+    monkeypatch.setattr("app.transcribe.env.importlib.util.find_spec", lambda _name: object())
+    monkeypatch.setattr("app.transcribe.env.add_nvidia_dll_directories", lambda: ())
+    monkeypatch.setattr("app.transcribe.env.collect_nvidia_dll_directories", lambda: [tmp_path])
+    monkeypatch.setattr(
+        "app.transcribe.env._visible_dll_paths",
+        lambda _directories: (
+            tuple(str(tmp_path / name) for name in ("cublas64_12.dll", "cudnn64_9.dll", "cudart64_12.dll")),
+            (),
+        ),
+    )
+    monkeypatch.setattr("app.transcribe.env._dll_runtime_ok", lambda _paths: (True, ()))
+    monkeypatch.setattr(
+        "app.transcribe.env.query_nvidia_smi",
+        lambda: (True, "RTX Test", "999.99", 16000, ()),
+    )
+    monkeypatch.setattr(
+        "app.transcribe.env.resolve_model_source",
+        lambda: ModelResolution(resolved_path=str(model_dir), source_kind="bundled_portable", local_only=True),
+    )
+    monkeypatch.setattr(
+        "app.transcribe.env.resolve_deepfilternet_model_source",
+        lambda: ModelResolution(resolved_path=str(df_model_dir), source_kind="bundled_portable", local_only=True),
+    )
+    monkeypatch.setattr("app.transcribe.env.resolve_faster_whisper_asset", lambda _name: vad_asset)
+    monkeypatch.setattr("app.transcribe.env.resolve_portable_root", lambda: tmp_path / "portable")
+    monkeypatch.setattr(
+        "app.transcribe.env.probe_deepfilternet_runtime",
+        lambda: type(
+            "Probe",
+            (),
+            {
+                "ready": False,
+                "errors": ("Required DeepFilterNet module missing or broken: df.deepfilternet3 (ModuleNotFoundError)",),
+            },
+        )(),
+    )
+
+    environment = inspect_runtime_environment()
+
+    assert environment.ai_ready is False
+    assert environment.ai_runtime_import_ok is False
+    assert any("df.deepfilternet3" in item for item in environment.ai_errors)
+    report = "\n".join(build_environment_report_lines(environment))
+    assert "imports=False" in report

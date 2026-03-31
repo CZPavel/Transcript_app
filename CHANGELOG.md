@@ -145,3 +145,17 @@ Initial standalone extraction of the transcript application from `sound-camera-p
 
 - the original 4 Quad Compare branches remain the core success gate
 - AI branch failures are rendered as warnings / `_(profile failed)_` without destroying an otherwise successful compare run
+
+## [0.3.1] - 2026-03-31
+
+### Fixed
+
+- portable AI runtime packaging now explicitly includes the bundled `df` package tree needed by DeepFilterNet helper runs
+- startup AI readiness now probes required DeepFilterNet imports, including `df.deepfilternet3`
+- portable validation now fails when the bundled DeepFilterNet runtime is incomplete even if the model folder exists
+
+### Changed
+
+- current portable release target is now `TranscriptGpuApp_V02`
+- release metadata, build script, icon output, and release notes were updated for V02
+- env-report now surfaces whether DeepFilterNet imports are actually ready inside the runtime

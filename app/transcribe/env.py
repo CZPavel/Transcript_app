@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .ai_enhancement import probe_deepfilternet_runtime
 from .runtime_paths import (
     resolve_deepfilternet_model_source,
     resolve_faster_whisper_asset,
@@ -148,7 +149,15 @@ def inspect_runtime_environment() -> EnvironmentCheck:
     torchaudio_available = importlib.util.find_spec("torchaudio") is not None
     ai_warnings: list[str] = []
     ai_errors: list[str] = []
+    ai_runtime_import_ok = False
+    ai_runtime_import_errors: list[str] = []
     ai_cuda_available = False
+    if deepfilternet_available and torchaudio_available:
+        runtime_probe = probe_deepfilternet_runtime()
+        ai_runtime_import_ok = runtime_probe.ready
+        ai_runtime_import_errors.extend(runtime_probe.errors)
+    elif deepfilternet_available:
+        ai_runtime_import_errors.append("Required DeepFilterNet module missing or broken: torchaudio compatibility layer unavailable.")
     if torch_available:
         try:
             import torch  # type: ignore
@@ -166,6 +175,8 @@ def inspect_runtime_environment() -> EnvironmentCheck:
         ai_errors.append("PyTorch is not installed.")
     if not torchaudio_available:
         ai_errors.append("torchaudio is not installed.")
+    if deepfilternet_available and not ai_runtime_import_ok:
+        ai_errors.extend(ai_runtime_import_errors or ("DeepFilterNet runtime import failed.",))
     if torch_available and not ai_cuda_available:
         ai_errors.append("DeepFilterNet GPU runtime is not available (torch CUDA is unavailable).")
     if not ai_model_present:
@@ -228,6 +239,8 @@ def inspect_runtime_environment() -> EnvironmentCheck:
         deepfilternet_available=deepfilternet_available,
         torch_available=torch_available,
         torchaudio_available=torchaudio_available,
+        ai_runtime_import_ok=ai_runtime_import_ok,
+        ai_runtime_import_errors=tuple(ai_runtime_import_errors),
         ai_cuda_available=ai_cuda_available,
         ai_model_source_kind=ai_model_resolution.source_kind,
         ai_model_path_hint=ai_model_resolution.resolved_path,
@@ -270,6 +283,7 @@ def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
         f" | DeepFilterNet={environment.deepfilternet_available}"
         f" | torch={environment.torch_available}"
         f" | torchaudio={environment.torchaudio_available}"
+        f" | imports={environment.ai_runtime_import_ok}"
         f" | cuda={environment.ai_cuda_available}"
         f"{f' | {environment.ai_model_source_kind} | {environment.ai_model_path_hint}' if environment.ai_model_path_hint else ''}"
     )
@@ -286,6 +300,9 @@ def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
     if environment.ai_warnings:
         lines.append("AI warnings:")
         lines.extend(f"- {item}" for item in environment.ai_warnings)
+    if environment.ai_runtime_import_errors:
+        lines.append("AI import issues:")
+        lines.extend(f"- {item}" for item in environment.ai_runtime_import_errors)
     if environment.ai_errors:
         lines.append("AI issues:")
         lines.extend(f"- {item}" for item in environment.ai_errors)
@@ -323,6 +340,8 @@ def build_ai_not_ready_user_message(environment: EnvironmentCheck) -> str:
     hints: list[str] = []
     if not environment.deepfilternet_available:
         hints.append("Install the DeepFilterNet package into the runtime/build environment.")
+    if environment.deepfilternet_available and not environment.ai_runtime_import_ok:
+        hints.append("Rebuild the portable folder so the bundled df package includes df.deepfilternet3 and related DeepFilterNet modules.")
     if not environment.torch_available or not environment.torchaudio_available:
         hints.append("Install torch and torchaudio into the runtime/build environment.")
     if environment.torch_available and not environment.ai_cuda_available:

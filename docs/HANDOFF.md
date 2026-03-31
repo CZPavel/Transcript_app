@@ -17,6 +17,7 @@ The transcript application is operational as a standalone GPU-first Windows app 
 - portable one-folder build pipeline with bundled `large-v3` model support
 - portable one-folder build now also bundles `faster_whisper/assets/silero_vad_v6.onnx`
 - portable/build flow now also expects bundled `DeepFilterNet3` model assets for AI-enhanced compare runs
+- portable/build flow now also bundles and validates the `df` runtime needed for `df.deepfilternet3`
 - GPU-only preflight with explicit no-GPU / CUDA / model-bundle / VRAM blocking errors
 - portable validation script and deployment docs
 
@@ -56,7 +57,7 @@ Impact:
 - GUI should survive and report recovery
 - issue is likely in native cleanup layers rather than normal Python control flow
 
-## Recently fixed packaging issue
+## Recently fixed packaging issues
 
 The initial V01 portable build could be incomplete for `vad_filter=True` runs because the bundled EXE folder did not always include:
 
@@ -64,13 +65,24 @@ The initial V01 portable build could be incomplete for `vad_filter=True` runs be
 
 This is now fixed in the packaging config, validation script, preflight report, and V01 docs.
 
+The next concrete portable AI issue was:
+
+- `ModuleNotFoundError: No module named 'df.deepfilternet3'`
+- sometimes accompanied by a missing `_internal\df` path in the AI helper
+
+V02 addresses this by:
+
+- hardening DeepFilterNet packaging in the frozen build
+- validating the bundled `df` runtime explicitly
+- surfacing AI import readiness in env-report and portable validation
+
 ## Recommended next work
 
 1. reproduce and isolate the native post-completion crash with enhancement ON
-2. validate frozen EXE behavior on a second CUDA-equipped PC after copying the portable folder
+2. validate frozen EXE behavior on a second CUDA-equipped PC after copying the V02 portable folder
 3. add stronger recovered-completion UI messaging
 4. use `scripts/compare_transcript_settings.py` on representative MP3 samples to validate whether the new default should stay permanent
-5. validate DeepFilterNet CUDA behavior in the frozen EXE on a second GPU-equipped PC
+5. validate DeepFilterNet CUDA behavior and `df.deepfilternet3` importability in the frozen EXE on a second GPU-equipped PC
 6. optionally add SRT export after runtime stability is satisfactory
 
 ## Operational acceptance on this PC

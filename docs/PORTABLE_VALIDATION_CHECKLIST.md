@@ -1,6 +1,6 @@
 # Portable Validation Checklist
 
-Use this after building `dist\TranscriptGpuApp_V01\` or after copying the folder to another PC.
+Use this after building `dist\TranscriptGpuApp_V02\` or after copying the folder to another PC.
 
 ## Static file checks
 
@@ -9,6 +9,7 @@ Use this after building `dist\TranscriptGpuApp_V01\` or after copying the folder
 - [ ] `faster_whisper\assets\silero_vad_v6.onnx` exists
 - [ ] `models\large-v3\model.bin` exists
 - [ ] `models\deepfilternet\DeepFilterNet3\config.ini` exists
+- [ ] `df\deepfilternet3.py` or `_internal\df\deepfilternet3.py` exists
 - [ ] CUDA DLLs are present somewhere in the folder:
   - [ ] `cublas64_12.dll`
   - [ ] `cudnn64_9.dll`
@@ -32,6 +33,7 @@ Expected:
 - [ ] model source reported as `bundled_portable`
 - [ ] VAD asset reported as `present`
 - [ ] AI Enhance reported as `READY` if the build should support `Add AI Enhance`
+- [ ] AI import check reported as `imports=True` if the build should support `Add AI Enhance`
 - [ ] VRAM is at least 8000 MB
 - [ ] no blocking errors
 

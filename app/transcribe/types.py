@@ -151,6 +151,8 @@ class EnvironmentCheck:
     deepfilternet_available: bool = False
     torch_available: bool = False
     torchaudio_available: bool = False
+    ai_runtime_import_ok: bool = False
+    ai_runtime_import_errors: tuple[str, ...] = ()
     ai_cuda_available: bool = False
     ai_model_source_kind: str = ""
     ai_model_path_hint: str = ""
@@ -179,6 +181,7 @@ class EnvironmentCheck:
             self.deepfilternet_available
             and self.torch_available
             and self.torchaudio_available
+            and self.ai_runtime_import_ok
             and self.ai_cuda_available
             and self.ai_model_present
             and not self.ai_errors

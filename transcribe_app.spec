@@ -1,17 +1,56 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import importlib.util
 import os
+import sys
+import types
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 
 root = Path(os.getcwd()).resolve()
-icon_path = root / "assets" / "app_icon_v01.ico"
+icon_path = root / "assets" / "app_icon_v02.ico"
+
+
+def install_torchaudio_backend_common_shim() -> None:
+    try:
+        import torchaudio  # type: ignore
+    except Exception:
+        return
+    if "torchaudio.backend.common" in sys.modules:
+        return
+    shim = types.ModuleType("torchaudio.backend.common")
+    shim.AudioMetaData = getattr(torchaudio, "AudioMetaData", object)
+    sys.modules["torchaudio.backend.common"] = shim
+
+
+def collect_installed_package_tree(package_name: str, dest_prefix: str) -> list[tuple[str, str]]:
+    spec = importlib.util.find_spec(package_name)
+    if spec is None or not spec.submodule_search_locations:
+        return []
+    package_dir = Path(next(iter(spec.submodule_search_locations))).resolve()
+    return collect_tree(package_dir, dest_prefix)
+
+
+install_torchaudio_backend_common_shim()
 hiddenimports = (
     collect_submodules("av")
     + collect_submodules("df")
-    + ["faster_whisper", "ctranslate2", "torch", "torchaudio", "deepfilterlib"]
+    + [
+        "faster_whisper",
+        "ctranslate2",
+        "torch",
+        "torchaudio",
+        "libdf",
+        "df.enhance",
+        "df.model",
+        "df.io",
+        "df.deepfilternet",
+        "df.deepfilternet2",
+        "df.deepfilternet3",
+        "df.deepfilternetmf",
+    ]
 )
 binaries = []
 for package_name in ("nvidia.cublas.bin", "nvidia.cudnn.bin", "nvidia.cuda_runtime.bin"):
@@ -50,6 +89,7 @@ datas = [
 ]
 datas += collect_data_files("faster_whisper", includes=["assets/*"])
 datas += collect_data_files("df")
+datas += collect_installed_package_tree("df", "df")
 datas += collect_tree(bundled_model_dir, "models/large-v3")
 datas += collect_tree(bundled_df_model_dir, "models/deepfilternet/DeepFilterNet3")
 

@@ -1,4 +1,4 @@
-Transcript_app portable folder (V01)
+Transcript_app portable folder (V02)
 ====================================
 
 This folder is meant to be copied as a whole.
@@ -23,3 +23,4 @@ If the app does not start transcription:
 - read RUNBOOK_PORTABLE.md
 - check portable-manifest.txt
 - check the run/session log mentioned by the GUI
+- if Add AI Enhance is enabled, confirm the env report says AI imports are READY

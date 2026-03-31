@@ -84,7 +84,7 @@ Checks:
 - run:
   - `TranscriptGpuApp.exe --env-report`
 - run:
-  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V01`
+  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V02`
 
 Current behavior:
 
@@ -126,6 +126,7 @@ Typical causes:
 - CPU-only PyTorch installed
 - DeepFilterNet model bundle/cache missing
 - portable EXE folder missing `models\deepfilternet\DeepFilterNet3`
+- portable EXE folder missing bundled `df.deepfilternet3`
 
 Checks:
 
@@ -135,15 +136,52 @@ Checks:
   - `AI Enhance: READY`
 - in portable mode confirm:
   - `models\deepfilternet\DeepFilterNet3\config.ini`
+  - `df\deepfilternet3.py` or `_internal\df\deepfilternet3.py`
 - in build/source mode confirm:
   - CUDA-enabled `torch` / `torchaudio` are installed, not CPU-only wheels
+  - the DeepFilterNet package imports cleanly with the torchaudio compatibility shim
 
 Current behavior:
 
 - the base app can still run RAW transcript, Speech enhancement, and standard 4-branch Quad Compare
 - only the AI-expanded compare run is blocked until the DeepFilterNet runtime is ready
 
-## 8) AI compare branch failed but Quad Compare still produced Markdown
+## 8) Portable EXE fails on `ModuleNotFoundError: df.deepfilternet3`
+
+Symptom:
+
+- base Quad Compare branches succeed
+- `AI_UNIVERSAL` / `AI_FAR_FIELD` fail in the frozen EXE
+- helper log mentions:
+  - `ModuleNotFoundError: No module named 'df.deepfilternet3'`
+  - or missing `_internal\\df`
+
+Cause:
+
+- the portable folder is incomplete for the DeepFilterNet python runtime
+- model files alone are not enough; the bundled `df` package must also be present
+
+Checks:
+
+- run:
+  - `TranscriptGpuApp.exe --env-report`
+- confirm the report shows:
+  - `AI Enhance: READY`
+  - `imports=True`
+- run:
+  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V02`
+
+Expected V02 bundle contents:
+
+- `models\\deepfilternet\\DeepFilterNet3\\config.ini`
+- `df\\deepfilternet3.py` or `_internal\\df\\deepfilternet3.py`
+
+Current behavior:
+
+- V02 packaging and validation explicitly check the bundled DeepFilterNet runtime import path
+- `Add AI Enhance` should be blocked before start if the AI runtime is incomplete
+
+## 9) AI compare branch failed but Quad Compare still produced Markdown
 
 Symptom:
 

@@ -15,6 +15,8 @@ class PortableDistributionReport:
     exe_path: Path
     model_dir: Path
     ai_model_dir: Path
+    ai_package_dir: Path
+    ai_module_path: Path
     asset_path: Path
     vad_asset_path: Path
     helper_mode: str
@@ -39,6 +41,14 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         dist_root / "models" / "deepfilternet" / "DeepFilterNet3",
         dist_root / "_internal" / "models" / "deepfilternet" / "DeepFilterNet3",
     ]
+    ai_package_candidates = [
+        dist_root / "df",
+        dist_root / "_internal" / "df",
+    ]
+    ai_module_candidates = [
+        dist_root / "df" / "deepfilternet3.py",
+        dist_root / "_internal" / "df" / "deepfilternet3.py",
+    ]
     asset_candidates = [
         dist_root / "app" / "transcribe" / "assets" / "std.rnnn",
         dist_root / "_internal" / "app" / "transcribe" / "assets" / "std.rnnn",
@@ -49,6 +59,8 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
     ]
     model_dir = next((path for path in model_candidates if (path / "model.bin").exists()), model_candidates[0])
     ai_model_dir = next((path for path in ai_model_candidates if (path / "config.ini").exists()), ai_model_candidates[0])
+    ai_package_dir = next((path for path in ai_package_candidates if path.exists()), ai_package_candidates[0])
+    ai_module_path = next((path for path in ai_module_candidates if path.exists()), ai_module_candidates[0])
     asset_path = next((path for path in asset_candidates if path.exists()), asset_candidates[0])
     vad_asset_path = next((path for path in vad_asset_candidates if path.exists()), vad_asset_candidates[0])
     report = PortableDistributionReport(
@@ -56,6 +68,8 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         exe_path=exe_path,
         model_dir=model_dir,
         ai_model_dir=ai_model_dir,
+        ai_package_dir=ai_package_dir,
+        ai_module_path=ai_module_path,
         asset_path=asset_path,
         vad_asset_path=vad_asset_path,
         helper_mode="same-exe --worker-helper/--preprocess-helper",
@@ -67,6 +81,10 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         report.missing_items.append("models/large-v3/model.bin")
     if not (ai_model_dir / "config.ini").exists():
         report.missing_items.append("models/deepfilternet/DeepFilterNet3/config.ini")
+    if not ai_package_dir.exists():
+        report.missing_items.append("df/")
+    if not ai_module_path.exists():
+        report.missing_items.append("df/deepfilternet3.py")
     if not asset_path.exists():
         report.missing_items.append("app/transcribe/assets/std.rnnn")
     if not vad_asset_path.exists():
@@ -93,6 +111,8 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
             )
             if result.stdout.strip():
                 report.env_report = json.loads(result.stdout)
+                if report.env_report and not bool(report.env_report.get("ai_runtime_import_ok", True)):
+                    report.missing_items.append("DeepFilterNet runtime import test failed")
             if result.returncode not in {0, 2}:
                 report.warnings.append(
                     f"Portable env report returned unexpected exit code {result.returncode}: {result.stderr.strip()}"
@@ -109,6 +129,8 @@ def render_portable_distribution_report(report: PortableDistributionReport) -> s
         f"Executable: {report.exe_path}",
         f"Bundled model: {report.model_dir}",
         f"Bundled DeepFilterNet model: {report.ai_model_dir}",
+        f"Bundled DeepFilterNet package dir: {report.ai_package_dir}",
+        f"Bundled DeepFilterNet entry module: {report.ai_module_path}",
         f"ARNNDN asset: {report.asset_path}",
         f"VAD asset: {report.vad_asset_path}",
         f"Helper entry mode: {report.helper_mode}",

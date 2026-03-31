@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import subprocess
 import sys
@@ -17,6 +18,11 @@ from .types import ModelResolution
 
 
 DEFAULT_AI_ENHANCEMENT_MODEL = "DeepFilterNet3"
+REQUIRED_DF_MODULES: tuple[str, ...] = (
+    "df.enhance",
+    "df.model",
+    "df.deepfilternet3",
+)
 
 
 @dataclass(slots=True)
@@ -25,6 +31,12 @@ class AiEnhancementResult:
     backend: str
     elapsed_seconds: float
     model_resolution: ModelResolution
+
+
+@dataclass(slots=True)
+class DeepFilterNetRuntimeProbe:
+    ready: bool
+    errors: tuple[str, ...] = ()
 
 
 def ensure_torchaudio_compat_shim() -> None:
@@ -38,6 +50,21 @@ def ensure_torchaudio_compat_shim() -> None:
     audio_metadata = getattr(torchaudio, "AudioMetaData", object)
     shim.AudioMetaData = audio_metadata
     sys.modules["torchaudio.backend.common"] = shim
+
+
+def probe_deepfilternet_runtime() -> DeepFilterNetRuntimeProbe:
+    errors: list[str] = []
+    try:
+        ensure_torchaudio_compat_shim()
+    except Exception as exc:
+        errors.append(f"Failed to install torchaudio compatibility shim: {exc}")
+        return DeepFilterNetRuntimeProbe(ready=False, errors=tuple(errors))
+    for module_name in REQUIRED_DF_MODULES:
+        try:
+            importlib.import_module(module_name)
+        except Exception as exc:
+            errors.append(f"Required DeepFilterNet module missing or broken: {module_name} ({exc})")
+    return DeepFilterNetRuntimeProbe(ready=not errors, errors=tuple(errors))
 
 
 def build_ai_enhance_subprocess_command(
@@ -77,7 +104,9 @@ def enhance_audio_with_deepfilternet(
     model_dir: str = "",
 ) -> AiEnhancementResult:
     started = time.monotonic()
-    ensure_torchaudio_compat_shim()
+    runtime_probe = probe_deepfilternet_runtime()
+    if not runtime_probe.ready:
+        raise RuntimeError("; ".join(runtime_probe.errors))
 
     import torch  # type: ignore
     import numpy as np  # type: ignore

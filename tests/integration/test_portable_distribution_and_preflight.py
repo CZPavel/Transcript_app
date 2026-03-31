@@ -39,6 +39,7 @@ def _base_ready_env(*, ai_ready: bool) -> EnvironmentCheck:
         deepfilternet_available=ai_ready,
         torch_available=ai_ready,
         torchaudio_available=ai_ready,
+        ai_runtime_import_ok=ai_ready,
         ai_cuda_available=ai_ready,
         ai_model_present=ai_ready,
         ai_errors=() if ai_ready else ("DeepFilterNet package is not installed.",),
@@ -70,6 +71,8 @@ def test_inspect_portable_distribution_reports_expected_bundle(tmp_path: Path) -
     (dist_root / "models" / "large-v3" / "model.bin").write_bytes(b"model")
     (dist_root / "models" / "deepfilternet" / "DeepFilterNet3").mkdir(parents=True)
     (dist_root / "models" / "deepfilternet" / "DeepFilterNet3" / "config.ini").write_text("[model]\n")
+    (dist_root / "df").mkdir(parents=True)
+    (dist_root / "df" / "deepfilternet3.py").write_text("# df module\n")
     (dist_root / "app" / "transcribe" / "assets").mkdir(parents=True)
     (dist_root / "app" / "transcribe" / "assets" / "std.rnnn").write_bytes(b"arnndn")
     (dist_root / "faster_whisper" / "assets").mkdir(parents=True)
@@ -86,6 +89,7 @@ def test_inspect_portable_distribution_reports_expected_bundle(tmp_path: Path) -
     assert report.missing_items == []
     assert report.found_dlls["cublas64_12.dll"].endswith("cublas64_12.dll")
     assert report.vad_asset_path.name == "silero_vad_v6.onnx"
+    assert report.ai_module_path.name == "deepfilternet3.py"
 
 
 def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -> None:
@@ -94,6 +98,7 @@ def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -
     (dist_root / "models" / "large-v3" / "model.bin").write_bytes(b"model")
     (dist_root / "models" / "deepfilternet" / "DeepFilterNet3").mkdir(parents=True)
     (dist_root / "models" / "deepfilternet" / "DeepFilterNet3" / "config.ini").write_text("[model]\n")
+    (dist_root / "df").mkdir(parents=True)
     (dist_root / "app" / "transcribe" / "assets").mkdir(parents=True)
     (dist_root / "app" / "transcribe" / "assets" / "std.rnnn").write_bytes(b"arnndn")
     (dist_root / "TranscriptGpuApp.exe").write_bytes(b"exe")
@@ -105,6 +110,7 @@ def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -
     report = inspect_portable_distribution(dist_root, run_env_report=False)
 
     assert report.ready is False
+    assert "df/deepfilternet3.py" in report.missing_items
     assert "faster_whisper/assets/silero_vad_v6.onnx" in report.missing_items
 
 

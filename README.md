@@ -46,6 +46,7 @@ The main intended use case is: take one MP3, run a reliable local transcript, an
   - both use DeepFilterNet after the existing FFmpeg preprocessing branch
 - portable PyInstaller one-folder build with bundled `large-v3` model support
 - PR-time GPT code review workflow
+- V02 portable packaging hardening for bundled DeepFilterNet runtime imports
 
 ## Functional modes
 
@@ -181,7 +182,7 @@ This creates two RAW outputs in a comparison folder so they can be reviewed side
 - troubleshooting known failures: `docs/TROUBLESHOOTING.md`
 - current state and handoff notes: `docs/HANDOFF.md`
 - provenance and extraction notes: `docs/PROVENANCE.md`
-- release notes: `docs/releases/V01.md`
+- release notes: `docs/releases/V02.md`
 - change history: `CHANGELOG.md`
 - next development targets: `ROADMAP.md`
 
@@ -219,11 +220,13 @@ pytest -q
 .\scripts\build_transcribe_app.ps1
 ```
 
-This produces a portable folder:
+This produces the current portable folder:
 
 ```text
-dist\TranscriptGpuApp_V01\
+dist\TranscriptGpuApp_V02\
 ```
+
+V02 specifically fixes the portable DeepFilterNet runtime so `Add AI Enhance` no longer depends on a partially bundled `df` package.
 
 The build bundles:
 
@@ -233,15 +236,16 @@ The build bundles:
 - `std.rnnn`
 - bundled `models\large-v3`
 - bundled `models\deepfilternet\DeepFilterNet3`
+- bundled `df` runtime with `df.deepfilternet3`
 - `README_FIRST.txt`
 - `RUNBOOK_PORTABLE.md`
-- `RELEASE_NOTES_V01.md`
+- `RELEASE_NOTES_V02.md`
 - `portable-manifest.txt`
 
 Portable validation command:
 
 ```powershell
-python scripts/validate_portable_dist.py dist\TranscriptGpuApp_V01
+python scripts/validate_portable_dist.py dist\TranscriptGpuApp_V02
 ```
 
 ## License
