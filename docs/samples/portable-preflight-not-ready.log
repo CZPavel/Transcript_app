@@ -1,0 +1,7 @@
+Environment status: NOT READY
+Python: 3.11.11
+Portable root: D:\Portable\TranscriptGpuApp
+Model source: bundled_portable | D:\Portable\TranscriptGpuApp\models\large-v3
+Errors:
+- No NVIDIA GPU found. Transcript_app requires an NVIDIA CUDA GPU.
+- CUDA runtime not found or failed to load correctly.

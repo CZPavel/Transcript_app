@@ -1,0 +1,9 @@
+Environment status: NOT READY
+Python: 3.11.9
+Portable root: C:\Portable\TranscriptGpuApp_V01
+GPU: NVIDIA RTX A5000 Laptop GPU | driver=573.91 | VRAM=16384 MB
+Model source: bundled_portable | C:\Portable\TranscriptGpuApp_V01\_internal\models\large-v3
+VAD asset: missing | C:\Portable\TranscriptGpuApp_V01\_internal\faster_whisper\assets\silero_vad_v6.onnx
+CUDA DLLs: cublas64_12.dll, cudnn64_9.dll, cudart64_12.dll
+Errors:
+- Bundled faster-whisper VAD asset missing.
