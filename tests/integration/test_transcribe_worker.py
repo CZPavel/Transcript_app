@@ -2,9 +2,12 @@
 
 import queue
 import time
+import wave
 from pathlib import Path
 
-from app.transcribe.audio import AudioMetadata
+import pytest
+
+from app.transcribe.audio import AudioMetadata, probe_audio
 from app.transcribe.types import EnvironmentCheck, ModelResolution, PreprocessPlan, PreprocessResult, TranscriptionRequest
 from app.transcribe.worker import TranscriptionWorker
 
@@ -195,3 +198,43 @@ def test_transcribe_worker_preprocess_fallback_and_temp_cleanup(tmp_path: Path) 
     assert any(evt.kind == "log" and "fallback" in evt.message.lower() for evt in events)
     assert "dir" in temp_holder
     assert not temp_holder["dir"].exists()
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_raw_conversion_keep_policy(tmp_path: Path, keep: bool) -> None:
+    source = tmp_path / "řeč.neznámá"
+    with wave.open(str(source), "wb") as file:
+        file.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        file.writeframes(b"\x00" * 32000)
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    metadata = probe_audio(source)
+    metadata.conversion_reason = "test required conversion"
+
+    class FakeService:
+        def __init__(self, request: TranscriptionRequest) -> None:
+            self.request = request
+
+        def start_transcription(self, *, audio_path: Path):
+            assert audio_path == job_dir / "audio" / "source-audio.wav"
+            assert probe_audio(audio_path).duration_seconds == 1
+            return iter([_FakeSegment(0.0, 0.9, "Ahoj")]), _FakeInfo(duration=1), ModelResolution(
+                resolved_path="cache", source_kind="known_cache", local_only=True
+            )
+
+    events: queue.Queue = queue.Queue()
+    worker = TranscriptionWorker(
+        request=TranscriptionRequest(input_path=source, output_dir=output_dir, preprocess_keep_temp=keep),
+        output_queue=events,
+        environment_checker=_ready_env,
+        metadata_probe=lambda _: metadata,
+        service_factory=FakeService,
+        gui_job_dir=job_dir,
+    )
+    worker.run()
+    assert any(event.kind == "completed" for event in list(events.queue))
+    assert (job_dir / "audio" / "source-audio.wav").exists() is keep
+    assert (output_dir / "řeč.transcript.raw.large-v3-gpu.txt").read_text(encoding="utf-8").startswith("[0.0-0.9]")
+    assert (job_dir / "published.txt").exists()

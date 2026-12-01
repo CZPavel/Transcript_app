@@ -5,8 +5,9 @@
 The portable folder must contain:
 
 - `TranscriptGpuApp.exe`
-- `models\large-v3\model.bin`
-- `app\transcribe\assets\std.rnnn`
+- `_internal\models\large-v3\model.bin`
+- `_internal\app\transcribe\assets\std.rnnn`
+- `_internal\av.libs` with the PyAV wheel's FFmpeg DLLs
 - CUDA DLLs (`cublas64_12.dll`, `cudnn64_9.dll`, `cudart64_12.dll`)
 
 ## 2) Verify the target PC
@@ -20,7 +21,10 @@ Required:
 Recommended first command:
 
 ```powershell
-.\TranscriptGpuApp.exe --env-report
+Start-Process -Wait -FilePath .\TranscriptGpuApp.exe -ArgumentList '--env-report --json --output-json env.json'
+Get-Content .\env.json
+Start-Process -Wait -FilePath .\TranscriptGpuApp.exe -ArgumentList '--audio-self-test --output-json audio.json'
+Get-Content .\audio.json
 ```
 
 ## 3) Common failures
@@ -46,7 +50,7 @@ Action:
 ### Model bundle missing
 
 Meaning:
-- `models\large-v3` is absent or incomplete
+- `_internal\models\large-v3` is absent or incomplete
 
 Action:
 - rebuild or re-copy the portable folder
@@ -70,3 +74,7 @@ When troubleshooting:
 - copy the error message from the GUI
 - attach the run log path
 - attach `portable-manifest.txt`
+
+## 5) Check an input
+
+Use `--audio-probe <file> --output-json probe.json` to check a first decoded frame without running Whisper. Check the original file name, selected stream and Direct decoding or Converted entry in the run log for a real transcription. When Keep temporary audio files is checked, the log prints the retained audio directory after completion.

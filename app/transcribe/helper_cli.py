@@ -5,6 +5,7 @@ import os
 import queue
 import sys
 import traceback
+from pathlib import Path
 
 from .debug_utils import append_debug_log, ensure_utf8_stdio
 from .ipc import load_request_json, write_event_json_line
@@ -15,7 +16,8 @@ def run_worker_helper_cli(argv: list[str] | None = None) -> int:
     ensure_utf8_stdio()
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker-helper", action="store_true")
-    parser.add_argument("--request-json", required=True)
+    parser.add_argument("--request-json", type=Path, required=True)
+    parser.add_argument("--gui-job", action="store_true")
     args = parser.parse_args(argv)
 
     request = load_request_json(args.request_json)
@@ -26,7 +28,9 @@ def run_worker_helper_cli(argv: list[str] | None = None) -> int:
         source="helper",
     )
     events: queue.Queue = queue.Queue()
-    worker = TranscriptionWorker(request=request, output_queue=events)
+    gui_job_dir = args.request_json.parent if args.gui_job else None
+    cancel_path = gui_job_dir / "cancel" if gui_job_dir is not None else None
+    worker = TranscriptionWorker(request=request, output_queue=events, gui_job_dir=gui_job_dir)
     worker.start()
 
     completed = False
@@ -35,10 +39,14 @@ def run_worker_helper_cli(argv: list[str] | None = None) -> int:
 
     try:
         while worker.is_alive() or not events.empty():
+            if cancel_path is not None and cancel_path.exists():
+                worker.stop()
             try:
                 event = events.get(timeout=0.1)
             except queue.Empty:
                 continue
+            if event.kind in {"log", "error"}:
+                append_debug_log(request.debug_log_path, event.message, run_id=request.run_id, source="worker")
             write_event_json_line(sys.stdout, event)
             if event.kind == "completed":
                 completed = True

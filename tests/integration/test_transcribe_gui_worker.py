@@ -147,6 +147,7 @@ from app.transcribe.types import TranscriptionEvent, TranscriptionProgress
 request = load_request_json(Path(sys.argv[1]))
 output_path = build_output_path(request.input_path, request.output_dir)
 output_path.write_text('[0.0-1.0] recovered\n', encoding='utf-8')
+(Path(sys.argv[1]).parent / 'published.txt').write_text(str(output_path), encoding='utf-8')
 write_event_json_line(sys.stdout, TranscriptionEvent(
     kind='progress',
     progress=TranscriptionProgress(

@@ -10,7 +10,7 @@ import tempfile
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 import uuid
 
-from app.transcribe.audio import probe_audio_metadata
+from app.transcribe.audio import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS
 from app.transcribe.debug_utils import summarize_error_for_ui
 from app.transcribe.env import (
     build_ai_not_ready_user_message,
@@ -19,7 +19,8 @@ from app.transcribe.env import (
     inspect_runtime_environment,
 )
 from app.transcribe.formatting import build_primary_output_path, format_bytes_human, format_human_duration
-from app.transcribe.gui_worker import GuiTranscriptionWorker
+from app.transcribe.gui_worker import GuiTranscriptionWorker, probe_audio_in_subprocess
+from app.transcribe.release_info import PORTABLE_RELEASE_VERSION
 from app.transcribe.types import (
     DEFAULT_BEAM_SIZE,
     DEFAULT_CONDITION_ON_PREVIOUS_TEXT,
@@ -51,11 +52,14 @@ GUI_LANGUAGE_MIXED = "Mixed"
 class TranscriptGpuApp(tk.Tk):
     def __init__(self, *, startup_check: bool = True) -> None:
         super().__init__()
-        self.title("MP3 GPU Transcript (Whisper large-v3)")
+        self.title(f"Transcript GPU App {PORTABLE_RELEASE_VERSION} (Whisper large-v3)")
         self.geometry("1280x760")
         self.minsize(1080, 700)
 
         self.event_queue: queue.Queue = queue.Queue()
+        self._metadata_queue: queue.Queue = queue.Queue()
+        self._metadata_generation = 0
+        self._metadata_refresh_after: str | None = None
         self.worker: GuiTranscriptionWorker | None = None
         self._startup_check = startup_check
         self._startup_check_running = False
@@ -67,6 +71,7 @@ class TranscriptGpuApp(tk.Tk):
         self._init_vars()
         self._bind_profile_refresh()
         self._build_layout()
+        self.var_input.trace_add("write", self._schedule_input_metadata_refresh)
         self._set_fixed_profile_info()
         self._set_status("Ready.")
         self.report_callback_exception = self._report_callback_exception
@@ -86,6 +91,10 @@ class TranscriptGpuApp(tk.Tk):
         self.var_input_size = tk.StringVar(value="-")
         self.var_input_duration = tk.StringVar(value="-")
         self.var_input_audio = tk.StringVar(value="-")
+        self.var_input_container = tk.StringVar(value="-")
+        self.var_input_codec = tk.StringVar(value="-")
+        self.var_input_stream = tk.StringVar(value="-")
+        self.var_input_status = tk.StringVar(value="-")
         self.var_environment = tk.StringVar(value="Not checked yet.")
         self.var_gpu = tk.StringVar(value="GPU: waiting for environment check")
         self.var_eta = tk.StringVar(value="ETA: -")
@@ -123,7 +132,7 @@ class TranscriptGpuApp(tk.Tk):
         frm_job.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         frm_job.columnconfigure(1, weight=1)
 
-        ttk.Label(frm_job, text="MP3 file").grid(row=0, column=0, sticky="w", padx=4, pady=4)
+        ttk.Label(frm_job, text="Audio / video file").grid(row=0, column=0, sticky="w", padx=4, pady=4)
         self.ent_input = ttk.Entry(frm_job, textvariable=self.var_input)
         self.ent_input.grid(row=0, column=1, sticky="ew", padx=4, pady=4)
         self.btn_browse_input = ttk.Button(frm_job, text="Browse...", command=self._browse_input)
@@ -176,7 +185,7 @@ class TranscriptGpuApp(tk.Tk):
         ).grid(row=1, column=0, columnspan=3, sticky="w", padx=4, pady=(2, 6))
         self.chk_keep_temp = ttk.Checkbutton(
             frm_mode,
-            text="Keep temp enhanced WAV files (debug)",
+            text="Keep temporary audio files (debug)",
             variable=self.var_keep_temp,
         )
         self.chk_add_ai_enhance = ttk.Checkbutton(
@@ -262,6 +271,8 @@ class TranscriptGpuApp(tk.Tk):
         info_rows = [
             ("File", self.var_input_name, "Size", self.var_input_size),
             ("Duration", self.var_input_duration, "Audio", self.var_input_audio),
+            ("Container", self.var_input_container, "Audio codec", self.var_input_codec),
+            ("Audio stream", self.var_input_stream, "Input status", self.var_input_status),
             ("Profile", self.var_profile, "GPU", self.var_gpu),
             ("Environment", self.var_environment, "Output", self.var_output_file),
             ("Run ID", self.var_run_id, "Run log", self.var_run_log),
@@ -385,11 +396,11 @@ class TranscriptGpuApp(tk.Tk):
             self.chk_keep_temp.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
         else:
             self.var_mode_description.set(
-                "Single direct transcription from the source MP3 without preprocessing."
+                "Single transcription from the source audio without preprocessing."
             )
             self.chk_add_ai_enhance.grid_remove()
             self.chk_add_ai_enhance.configure(state=tk.DISABLED)
-            self.chk_keep_temp.configure(state=tk.DISABLED if self.worker is None else tk.DISABLED)
+            self.chk_keep_temp.configure(state=tk.NORMAL if self.worker is None else tk.DISABLED)
         self._set_fixed_profile_info()
         self._refresh_start_button_state()
 
@@ -421,15 +432,20 @@ class TranscriptGpuApp(tk.Tk):
 
     def _browse_input(self) -> None:
         path = filedialog.askopenfilename(
-            title="Select MP3 file",
-            filetypes=[("MP3 files", "*.mp3"), ("All files", "*.*")],
+            title="Select audio or video file",
+            filetypes=[
+                ("Audio and video files", " ".join(f"*{ext}" for ext in (*AUDIO_EXTENSIONS, *VIDEO_EXTENSIONS))),
+                ("Audio files", " ".join(f"*{ext}" for ext in AUDIO_EXTENSIONS)),
+                ("Video files", " ".join(f"*{ext}" for ext in VIDEO_EXTENSIONS)),
+                ("All files", "*.*"),
+            ],
         )
         if not path:
             return
         self.var_input.set(path)
         if not self.var_output_dir.get().strip():
             self.var_output_dir.set(str(Path(path).resolve().parent))
-        self._refresh_input_metadata()
+        self._refresh_output_target()
 
     def _browse_output_dir(self) -> None:
         path = filedialog.askdirectory(title="Select output directory")
@@ -437,37 +453,72 @@ class TranscriptGpuApp(tk.Tk):
             self.var_output_dir.set(path)
             self._refresh_output_target()
 
+    def _schedule_input_metadata_refresh(self, *_args: object) -> None:
+        self._metadata_generation += 1
+        if self._metadata_refresh_after is not None:
+            self.after_cancel(self._metadata_refresh_after)
+        self._metadata_refresh_after = self.after(350, self._refresh_input_metadata)
+
     def _refresh_input_metadata(self) -> None:
+        self._metadata_refresh_after = None
         raw = self.var_input.get().strip()
+        for variable in (
+            self.var_input_duration,
+            self.var_input_audio,
+            self.var_input_container,
+            self.var_input_codec,
+            self.var_input_stream,
+        ):
+            variable.set("-")
         if not raw:
             self.var_input_name.set("-")
             self.var_input_size.set("-")
             self.var_input_duration.set("-")
             self.var_input_audio.set("-")
+            self.var_input_status.set("-")
             self.var_output_file.set("-")
             return
         path = Path(raw)
-        if not path.exists():
-            self.var_input_name.set(path.name)
-            self.var_input_size.set("missing")
-            self.var_input_duration.set("unknown")
-            self.var_input_audio.set("unknown")
-            self.var_output_file.set("-")
-            return
-
-        stat = path.stat()
         self.var_input_name.set(path.name)
-        self.var_input_size.set(format_bytes_human(stat.st_size))
-
-        metadata = probe_audio_metadata(path)
-        self.var_input_duration.set(format_human_duration(metadata.duration_seconds))
-        audio_bits: list[str] = []
-        if metadata.channels is not None:
-            audio_bits.append(f"{metadata.channels}ch")
-        if metadata.sample_rate_hz is not None:
-            audio_bits.append(f"{metadata.sample_rate_hz}Hz")
-        self.var_input_audio.set(" / ".join(audio_bits) if audio_bits else "unknown")
+        self.var_input_size.set("Checking...")
+        self.var_input_status.set("Checking audio...")
         self._refresh_output_target()
+        generation = self._metadata_generation
+
+        def probe() -> None:
+            try:
+                metadata = probe_audio_in_subprocess(path)
+                size = path.stat().st_size
+                self._metadata_queue.put((generation, size, metadata, ""))
+            except Exception as exc:
+                self._metadata_queue.put((generation, None, None, str(exc)))
+
+        threading.Thread(target=probe, daemon=True).start()
+
+    def _poll_input_metadata(self) -> None:
+        while True:
+            try:
+                generation, size, metadata, error = self._metadata_queue.get_nowait()
+            except queue.Empty:
+                return
+            if generation != self._metadata_generation:
+                continue
+            if error:
+                self.var_input_size.set("unknown")
+                self.var_input_status.set(error)
+                continue
+            self.var_input_size.set(format_bytes_human(size))
+            self.var_input_duration.set(format_human_duration(metadata.duration_seconds))
+            audio_bits = []
+            if metadata.channels is not None:
+                audio_bits.append(f"{metadata.channels}ch")
+            if metadata.sample_rate_hz is not None:
+                audio_bits.append(f"{metadata.sample_rate_hz}Hz")
+            self.var_input_audio.set(" / ".join(audio_bits) if audio_bits else "unknown")
+            self.var_input_container.set(metadata.container or "unknown")
+            self.var_input_codec.set(metadata.codec or "unknown")
+            self.var_input_stream.set(f"index {metadata.stream_index} ({metadata.stream_count} audio streams)")
+            self.var_input_status.set("Ready")
 
     def _refresh_output_target(self) -> None:
         input_raw = self.var_input.get().strip()
@@ -522,9 +573,7 @@ class TranscriptGpuApp(tk.Tk):
             add_ai_enhance=bool(self.var_add_ai_enhance.get()) if run_mode == RUN_MODE_QUAD_COMPARE else False,
             preprocess_enabled=preprocess_enabled,
             preprocess_profile=preprocess_profile,
-            preprocess_keep_temp=bool(self.var_keep_temp.get())
-            if preprocess_enabled or run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}
-            else False,
+            preprocess_keep_temp=bool(self.var_keep_temp.get()),
         )
         request.validate()
         return request
@@ -733,6 +782,7 @@ class TranscriptGpuApp(tk.Tk):
             self._set_status(progress.message)
 
     def _poll_events(self) -> None:
+        self._poll_input_metadata()
         while True:
             try:
                 event = self.event_queue.get_nowait()
@@ -803,9 +853,10 @@ class TranscriptGpuApp(tk.Tk):
         self._refresh_start_button_state()
 
     def _on_close(self) -> None:
-        if self.worker is not None:
+        if self.worker is not None and self.worker.is_alive():
             self.worker.stop()
-            self.worker.join(timeout=1.5)
+            self.after(100, self._on_close)
+            return
         self.destroy()
 
 

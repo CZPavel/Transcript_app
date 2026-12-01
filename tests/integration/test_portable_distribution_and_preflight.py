@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
+import json
+import subprocess
 
 import pytest
 
@@ -112,6 +114,39 @@ def test_inspect_portable_distribution_flags_missing_vad_asset(tmp_path: Path) -
     assert report.ready is False
     assert "df/deepfilternet3.py" in report.missing_items
     assert "faster_whisper/assets/silero_vad_v6.onnx" in report.missing_items
+
+
+def test_portable_validation_uses_json_files_for_windowed_exe(monkeypatch, tmp_path: Path) -> None:
+    exe = tmp_path / "TranscriptGpuApp.exe"
+    exe.write_bytes(b"stub")
+    calls: list[list[str]] = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        output = Path(command[command.index("--output-json") + 1])
+        payload = {"ai_runtime_import_ok": True} if "--env-report" in command else {"ok": True}
+        output.write_text(json.dumps(payload), encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr("app.transcribe.portable_validation.subprocess.run", run)
+    report = inspect_portable_distribution(tmp_path, run_env_report=True)
+
+    assert len(calls) == 2
+    assert report.env_report == {"ai_runtime_import_ok": True}
+    assert report.audio_report == {"ok": True}
+    assert not any("runtime validation failed" in item for item in report.missing_items)
+
+
+def test_portable_validation_fails_when_exe_does_not_write_report(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / "TranscriptGpuApp.exe").write_bytes(b"stub")
+    monkeypatch.setattr(
+        "app.transcribe.portable_validation.subprocess.run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, 0),
+    )
+
+    report = inspect_portable_distribution(tmp_path, run_env_report=True)
+
+    assert any("report was not written" in item for item in report.missing_items)
 
 
 def test_gui_blocks_add_ai_enhance_when_ai_runtime_not_ready(monkeypatch, tmp_path: Path) -> None:

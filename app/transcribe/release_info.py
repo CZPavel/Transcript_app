@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-PORTABLE_RELEASE_VERSION = "V02"
+PORTABLE_RELEASE_VERSION = "V03"
 PORTABLE_DIST_DIR_NAME = f"TranscriptGpuApp_{PORTABLE_RELEASE_VERSION}"
 PORTABLE_EXE_NAME = "TranscriptGpuApp.exe"
 

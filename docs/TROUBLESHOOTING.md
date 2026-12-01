@@ -45,7 +45,7 @@ Check:
 - `nvidia-smi` works in shell
 - runtime packages installed into the Python environment
 - in portable mode, `models\large-v3\model.bin` exists next to the EXE folder
-- run `TranscriptGpuApp.exe --env-report`
+- run `TranscriptGpuApp.exe --env-report --json --output-json env.json`
 
 Current behavior:
 
@@ -82,9 +82,9 @@ Checks:
   - `_internal\\faster_whisper\\assets\\silero_vad_v6.onnx`
   - or `faster_whisper\\assets\\silero_vad_v6.onnx`
 - run:
-  - `TranscriptGpuApp.exe --env-report`
+  - `TranscriptGpuApp.exe --env-report --json --output-json env.json`
 - run:
-  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V02`
+  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V03`
 
 Current behavior:
 
@@ -131,7 +131,7 @@ Typical causes:
 Checks:
 
 - run:
-  - `TranscriptGpuApp.exe --env-report`
+  - `TranscriptGpuApp.exe --env-report --json --output-json env.json`
 - confirm the report contains:
   - `AI Enhance: READY`
 - in portable mode confirm:
@@ -164,21 +164,21 @@ Cause:
 Checks:
 
 - run:
-  - `TranscriptGpuApp.exe --env-report`
+  - `TranscriptGpuApp.exe --env-report --json --output-json env.json`
 - confirm the report shows:
   - `AI Enhance: READY`
   - `imports=True`
 - run:
-  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V02`
+  - `python scripts/validate_portable_dist.py dist\\TranscriptGpuApp_V03`
 
-Expected V02 bundle contents:
+Expected V03 bundle contents:
 
 - `models\\deepfilternet\\DeepFilterNet3\\config.ini`
 - `df\\deepfilternet3.py` or `_internal\\df\\deepfilternet3.py`
 
 Current behavior:
 
-- V02 packaging and validation explicitly check the bundled DeepFilterNet runtime import path
+- V03 packaging and validation explicitly check the bundled DeepFilterNet runtime import path
 - `Add AI Enhance` should be blocked before start if the AI runtime is incomplete
 
 ## 9) AI compare branch failed but Quad Compare still produced Markdown
@@ -201,3 +201,7 @@ Checks:
   - or `WARNING: Quad Compare profile AI_FAR_FIELD failed`
 - inspect the Markdown for:
   - `_(profile failed)_`
+
+## V03 input errors
+
+Check the GUI's Input status and the run log. A video needs an audio stream. File extensions filter the picker; All files also accepts files detected by content. For a tool-readable result, use `--audio-probe <file> --output-json probe.json` in the complete portable directory. A missing diagnostic report after a nonzero exit indicates the decoder process stopped before returning a result. For a conversion capacity error, free space on the Windows temporary drive or split the source when it exceeds the classic WAV limit.

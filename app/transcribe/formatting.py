@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from .types import RUN_MODE_QUAD_COMPARE, RUN_MODE_SINGLE_RAW, RUN_MODE_TRIPLE_COMPARE
@@ -61,3 +63,36 @@ def build_primary_output_path(input_path: Path, output_dir: Path, run_mode: str 
     if run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
         return build_quad_compare_output_path(input_path, output_dir)
     return build_output_path(input_path, output_dir)
+
+
+def publish_transcript(
+    input_path: Path,
+    output_dir: Path,
+    run_mode: str,
+    partial_path: Path,
+    lines: Iterable[str],
+    stop_callback: Callable[[], None],
+) -> Path:
+    primary = build_primary_output_path(input_path, output_dir, run_mode)
+    ending = primary.name[len(input_path.stem):]
+    source_label = input_path.suffix.lower().lstrip(".") or "audio"
+    try:
+        with partial_path.open("x", encoding="utf-8") as output:
+            output.writelines(lines)
+        candidate = primary
+        number = 1
+        while True:
+            stop_callback()
+            try:
+                # Windows rename and POSIX hard linking both publish atomically without overwriting.
+                if os.name == "nt":
+                    partial_path.rename(candidate)
+                else:
+                    os.link(partial_path, candidate)
+                return candidate
+            except FileExistsError:
+                disambiguator = source_label if number == 1 else f"{source_label}-{number}"
+                candidate = output_dir / f"{input_path.stem}.{disambiguator}{ending}"
+                number += 1
+    finally:
+        partial_path.unlink(missing_ok=True)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,6 +25,8 @@ class PortableDistributionReport:
     missing_items: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     env_report: dict[str, object] | None = None
+    audio_report: dict[str, object] | None = None
+    audio_library_paths: list[str] = field(default_factory=list)
 
     @property
     def ready(self) -> bool:
@@ -97,28 +100,39 @@ def inspect_portable_distribution(dist_root: Path, *, run_env_report: bool = Fal
         else:
             report.found_dlls[dll_name] = str(hit.resolve())
 
+    for lib_dir in (dist_root / "av.libs", dist_root / "_internal" / "av.libs"):
+        if lib_dir.is_dir():
+            report.audio_library_paths.extend(str(path) for path in sorted(lib_dir.glob("*.dll")))
+    if not report.audio_library_paths:
+        report.warnings.append("No DLLs found in av.libs; actual audio decoding must be checked in the executable.")
+
     if run_env_report and exe_path.exists():
         try:
-            result = subprocess.run(
-                [str(exe_path), "--env-report", "--json"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-                check=False,
-                cwd=str(dist_root),
-            )
-            if result.stdout.strip():
-                report.env_report = json.loads(result.stdout)
-                if report.env_report and not bool(report.env_report.get("ai_runtime_import_ok", True)):
-                    report.missing_items.append("DeepFilterNet runtime import test failed")
-            if result.returncode not in {0, 2}:
-                report.warnings.append(
-                    f"Portable env report returned unexpected exit code {result.returncode}: {result.stderr.strip()}"
+            with tempfile.TemporaryDirectory(prefix="transcript-portable-check-") as temp_dir:
+                result_path = Path(temp_dir) / "env.json"
+                result = subprocess.run(
+                    [str(exe_path), "--env-report", "--json", "--output-json", str(result_path)],
+                    timeout=90, check=False, cwd=str(dist_root),
                 )
+                if not result_path.exists():
+                    raise RuntimeError(f"Environment report was not written (exit {result.returncode}).")
+                report.env_report = json.loads(result_path.read_text(encoding="utf-8"))
+                if not bool(report.env_report.get("ai_runtime_import_ok", False)):
+                    report.missing_items.append("DeepFilterNet runtime import test failed")
+                if result.returncode != 0:
+                    report.missing_items.append("Portable environment is not ready")
+                audio_path = Path(temp_dir) / "audio.json"
+                audio_result = subprocess.run(
+                    [str(exe_path), "--audio-self-test", "--output-json", str(audio_path)],
+                    timeout=60, check=False, cwd=str(dist_root),
+                )
+                if not audio_path.exists():
+                    raise RuntimeError(f"Audio self-test report was not written (exit {audio_result.returncode}).")
+                report.audio_report = json.loads(audio_path.read_text(encoding="utf-8"))
+                if audio_result.returncode != 0 or not report.audio_report.get("ok"):
+                    report.missing_items.append("Portable audio decoding self-test failed")
         except Exception as exc:
-            report.warnings.append(f"Failed to run portable env report: {exc}")
+            report.missing_items.append(f"Portable runtime validation failed: {exc}")
     return report
 
 
@@ -142,6 +156,10 @@ def render_portable_distribution_report(report: PortableDistributionReport) -> s
             lines.append(f"- {dll_name}: {dll_path}")
     else:
         lines.append("- none found")
+    lines.extend(["", "## PyAV native libraries"])
+    lines.extend(f"- {path}" for path in report.audio_library_paths)
+    if not report.audio_library_paths:
+        lines.append("- none found")
     lines.extend(["", "## Missing items"])
     if report.missing_items:
         lines.extend(f"- {item}" for item in report.missing_items)
@@ -158,6 +176,8 @@ def render_portable_distribution_report(report: PortableDistributionReport) -> s
                 json.dumps(report.env_report, ensure_ascii=False, indent=2),
             ]
         )
+    if report.audio_report is not None:
+        lines.extend(["", "## Embedded audio decode self-test", json.dumps(report.audio_report, ensure_ascii=False, indent=2)])
     lines.extend(["", f"Ready: {'YES' if report.ready else 'NO'}"])
     return "\n".join(lines) + "\n"
 

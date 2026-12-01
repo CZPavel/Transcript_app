@@ -1,5 +1,13 @@
 # Changelog
 
+## V03 - 2026-12-01
+
+- Added local audio and video input detection based on decodable frames in PyAV.
+- Added deterministic default-stream selection and one streaming PCM WAV conversion per job when required.
+- Exposed source metadata and conversion progress in the GUI, with isolated decoder probing.
+- Made RAW and Compare output publication atomic and non-overwriting.
+- Added portable JSON diagnostics for CUDA, AI and real audio decoding.
+
 ## [0.1.0] - 2026-03-21
 
 Initial standalone extraction of the transcript application from `sound-camera-payload-lab-byPJ`.

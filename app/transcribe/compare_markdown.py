@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .audio import AudioMetadata
 from .formatting import format_seconds_markdown_timestamp
 from .types import (
     LANGUAGE_STRATEGY_MIXED,
@@ -127,6 +128,7 @@ def render_quad_compare_markdown(
     profile_results: list[TripleCompareProfileResult],
     anchor_profile_id: str,
     generated_at: datetime | None = None,
+    source_audio: AudioMetadata | None = None,
 ) -> str:
     generated = generated_at or datetime.now()
     ordered_profile_ids = [item.profile.profile_id for item in profile_results]
@@ -162,6 +164,9 @@ def render_quad_compare_markdown(
         f"Anchor profile: `{anchor_profile_id}`",
         "Anchor rationale: `ENHANCED` is the preferred reference layer for chunk alignment and final GPT consolidation.",
     ]
+    if source_audio is not None:
+        method = "Converted" if source_audio.conversion_reason else "Direct decoding"
+        lines.insert(2, f"Source audio: {source_audio.describe()} | {method}")
     if request.add_ai_enhance:
         lines.append("AI enhancement backend: `DeepFilterNet`")
     lines.extend(

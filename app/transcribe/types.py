@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .audio import validate_local_audio_file
+
 
 DEFAULT_MODEL_NAME = "large-v3"
 DEFAULT_DEVICE = "cuda"
@@ -52,10 +54,7 @@ class TranscriptionRequest:
     preprocess_keep_temp: bool = False
 
     def validate(self) -> None:
-        if self.input_path.suffix.lower() != ".mp3":
-            raise ValueError("Only .mp3 input files are supported in v1.")
-        if not self.input_path.exists() or not self.input_path.is_file():
-            raise FileNotFoundError(f"Input file not found: {self.input_path}")
+        validate_local_audio_file(self.input_path)
         if not self.output_dir.exists():
             raise FileNotFoundError(f"Output directory not found: {self.output_dir}")
         if not self.output_dir.is_dir():

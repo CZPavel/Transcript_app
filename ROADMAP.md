@@ -5,7 +5,7 @@
 - verify the new faster-whisper default `condition_on_previous_text=False` on more long Czech meeting recordings
 - keep transcript tuning scope limited to faster-whisper only; no WhisperX/token/diarization branch for now
 - further isolate the native post-completion crash in enhancement-enabled runs
-- add frozen-build validation for helper subprocess behavior inside PyInstaller output
+- repeat V03 portable acceptance on a second Windows CUDA workstation
 - improve transcript smoke-test automation for Unicode paths and Czech filenames
 - add clearer GUI surfacing for recovered completion vs clean completion
 
@@ -19,5 +19,5 @@
 ## Later
 
 - batch processing queue
-- additional input formats beyond `.mp3`
+- expand format coverage as new container and codec combinations are tested
 - more robust Windows installer/distribution packaging

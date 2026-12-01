@@ -1,26 +1,17 @@
-Transcript_app portable folder (V02)
+Transcript_app portable folder (V03)
 ====================================
 
-This folder is meant to be copied as a whole.
-Do NOT copy only TranscriptGpuApp.exe without the rest of the files.
+Copy the complete folder, including _internal and licenses.
+Launch TranscriptGpuApp.exe and select a local audio or video file.
 
-Quick checks
-------------
-1) Open PowerShell in this folder.
-2) Run:
-   .\TranscriptGpuApp.exe --env-report
-3) If the report says READY, start the GUI:
-   .\TranscriptGpuApp.exe
+To save the startup report from PowerShell:
+  Start-Process -Wait -FilePath .\TranscriptGpuApp.exe -ArgumentList '--env-report --json --output-json env.json'
+  Get-Content .\env.json
 
-Blocking conditions
--------------------
-- no NVIDIA CUDA GPU
-- missing CUDA/cuDNN runtime
-- missing bundled large-v3 model
-- insufficient VRAM for large-v3
+Look for CUDA readiness and DeepFilterNet import, model and CUDA readiness.
+For a decoder test independent of the GPU:
+  Start-Process -Wait -FilePath .\TranscriptGpuApp.exe -ArgumentList '--audio-self-test --output-json audio.json'
+  Get-Content .\audio.json
 
-If the app does not start transcription:
-- read RUNBOOK_PORTABLE.md
-- check portable-manifest.txt
-- check the run/session log mentioned by the GUI
-- if Add AI Enhance is enabled, confirm the env report says AI imports are READY
+Read RUNBOOK_PORTABLE.md or portable-manifest.txt for additional checks.
+The GUI shows the run log path and selected audio stream.

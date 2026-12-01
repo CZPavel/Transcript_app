@@ -12,7 +12,7 @@ Transcript_app is packaged as a **portable Windows folder app**:
 
 Current release target:
 
-- `dist\TranscriptGpuApp_V02\`
+- `dist\TranscriptGpuApp_V03\`
 
 The entire versioned folder is intended to be copied as-is to another Windows PC.
 
@@ -25,7 +25,7 @@ cd C:\VS_CODE_PROJECTS\Transcript_app
 
 The build script now also:
 
-- installs CUDA-enabled `torch` / `torchaudio` into the build venv
+- reuses the build venv; pass `-InstallDependencies` to install CUDA-enabled `torch` / `torchaudio` and the other dependencies on a fresh setup
 - fetches the default DeepFilterNet model (`DeepFilterNet3`)
 - bundles that model into the portable folder for `Add AI Enhance`
 
@@ -40,23 +40,25 @@ Optional custom model source:
 Expected output:
 
 ```text
-dist\TranscriptGpuApp_V02\
+dist\TranscriptGpuApp_V03\
   TranscriptGpuApp.exe
   README_FIRST.txt
   RUNBOOK_PORTABLE.md
-  RELEASE_NOTES_V02.md
+  RELEASE_NOTES_V03.md
   portable-manifest.txt
-  df\deepfilternet3.py
-  app\transcribe\assets\std.rnnn
-  faster_whisper\assets\silero_vad_v6.onnx
-  models\large-v3\model.bin
-  models\deepfilternet\DeepFilterNet3\config.ini
+  _internal\av.libs\
+  _internal\df\deepfilternet3.py
+  licenses\
+  _internal\app\transcribe\assets\std.rnnn
+  _internal\faster_whisper\assets\silero_vad_v6.onnx
+  _internal\models\large-v3\model.bin
+  _internal\models\deepfilternet\DeepFilterNet3\config.ini
   ...
 ```
 
 ## Copying to another PC
 
-1. Copy the **whole folder** `TranscriptGpuApp_V02`.
+1. Copy the **whole folder** `TranscriptGpuApp_V03`.
 2. Do not move only the `.exe`.
 3. On the target PC, verify:
    - Windows 10/11
@@ -65,7 +67,8 @@ dist\TranscriptGpuApp_V02\
 4. Run:
 
 ```powershell
-.\TranscriptGpuApp.exe --env-report
+Start-Process -Wait -FilePath .\TranscriptGpuApp.exe -ArgumentList '--env-report --json --output-json env.json'
+Get-Content .\env.json
 ```
 
 If the preflight is ready, start the GUI normally:
@@ -95,7 +98,9 @@ Current thresholds:
 - The app prefers the **bundled portable model** before local cache paths.
 - The app also expects `faster_whisper\assets\silero_vad_v6.onnx` to be present in the portable folder because `vad_filter=True` is the default.
 - `Add AI Enhance` expects both a CUDA-enabled PyTorch/torchaudio runtime and a bundled `DeepFilterNet3` model.
-- V02 also expects the bundled DeepFilterNet python runtime to be complete, including `df.deepfilternet3`.
+- V03 expects the bundled DeepFilterNet python runtime to be complete, including `df.deepfilternet3`.
 - Helper subprocesses in the frozen build reuse the same `TranscriptGpuApp.exe` with helper flags.
 - Portable distribution artifacts are **not committed** into GitHub; only source, docs, and sample logs are.
-- The V02 build uses the same project-specific embedded EXE icon created from the source PNG with square padding.
+- The V03 build uses the same project-specific embedded EXE icon created from the source PNG with square padding.
+
+The folder includes PyAV and FFmpeg DLLs. Run the V03 portable validator for a real decoder check and see [Third-party audio notices](THIRD_PARTY_AUDIO_NOTICES.md) before redistribution.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import queue
 import subprocess
@@ -9,9 +10,10 @@ import threading
 import time
 from pathlib import Path
 
+from .audio import AudioInputError, AudioMetadata, validate_local_audio_file
 from .debug_utils import append_debug_log, build_python_subprocess_env
-from .formatting import build_primary_output_path
 from .ipc import dump_request_json, parse_event_json_line
+from .preprocessing import cleanup_job_temp_dir, create_job_temp_dir
 from .types import RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE, TranscriptionEvent, TranscriptionProgress, TranscriptionRequest
 
 
@@ -24,6 +26,28 @@ def build_worker_subprocess_command(request_json_path: Path) -> list[str]:
     return argv
 
 
+def probe_audio_in_subprocess(path: Path) -> AudioMetadata:
+    validate_local_audio_file(path)
+    with tempfile.TemporaryDirectory(prefix="transcribe-audio-probe-") as temp_dir:
+        report = Path(temp_dir) / "probe.json"
+        cmd = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            cmd.extend(("-m", "app.transcribe_main"))
+        cmd.extend(("--audio-probe", str(path.resolve()), "--output-json", str(report)))
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AudioInputError("Audio decoder timed out while checking the input file.") from exc
+        if not report.is_file():
+            raise AudioInputError(f"Audio decoder stopped before checking the file (exit code {result.returncode}).")
+        payload = json.loads(report.read_text(encoding="utf-8"))
+        if not payload.get("ok"):
+            raise AudioInputError(payload["error"])
+        return AudioMetadata(**payload["metadata"])
+
+
 class GuiTranscriptionWorker(threading.Thread):
     def __init__(self, *, request: TranscriptionRequest, output_queue: queue.Queue) -> None:
         super().__init__(daemon=True)
@@ -31,21 +55,16 @@ class GuiTranscriptionWorker(threading.Thread):
         self.output_queue = output_queue
         self._stop_event = threading.Event()
         self._proc: subprocess.Popen[str] | None = None
+        self._terminal_event: TranscriptionEvent | None = None
 
     def stop(self) -> None:
         self._stop_event.set()
-        proc = self._proc
-        if proc is not None and proc.poll() is None:
-            append_debug_log(
-                self.request.debug_log_path,
-                f"Stop requested; terminating helper PID={proc.pid}",
-                run_id=self.request.run_id,
-                source="gui-worker",
-            )
-            proc.terminate()
 
     def _emit(self, event: TranscriptionEvent) -> None:
-        self.output_queue.put_nowait(event)
+        if event.kind in {"completed", "cancelled", "error"}:
+            self._terminal_event = event
+        else:
+            self.output_queue.put_nowait(event)
 
     def _emit_log(self, message: str) -> None:
         self._emit(TranscriptionEvent(kind="log", message=message))
@@ -112,18 +131,14 @@ class GuiTranscriptionWorker(threading.Thread):
         return True
 
     def run(self) -> None:
-        request_json_path: Path | None = None
+        job_dir: Path | None = None
+        stop_requested_at: float | None = None
         stdout_queue: queue.Queue[str] = queue.Queue()
         stderr_queue: queue.Queue[str] = queue.Queue()
         last_progress: TranscriptionProgress | None = None
         saw_terminal = False
         saw_completed = False
         run_started = time.time()
-        output_path = build_primary_output_path(
-            self.request.input_path,
-            self.request.output_dir,
-            self.request.run_mode,
-        )
 
         def _reader(pipe, target: queue.Queue[str]) -> None:
             if pipe is None:
@@ -138,10 +153,12 @@ class GuiTranscriptionWorker(threading.Thread):
 
         try:
             self.request.validate()
-            request_json_path = Path(tempfile.mkstemp(prefix="transcribe-job-", suffix=".json")[1])
+            job_dir = create_job_temp_dir(prefix="transcribe-job-")
+            request_json_path = job_dir / "request.json"
             dump_request_json(request_json_path, self.request)
 
             cmd = build_worker_subprocess_command(request_json_path)
+            cmd.append("--gui-job")
             repo_root = str(Path(__file__).resolve().parents[2])
             env = build_python_subprocess_env(os.environ, pythonpath_prepend=repo_root)
             self._emit_log("Starting isolated transcript helper process...")
@@ -160,7 +177,7 @@ class GuiTranscriptionWorker(threading.Thread):
             )
             append_debug_log(
                 self.request.debug_log_path,
-                f"GUI worker started helper PID={self._proc.pid} output={output_path}",
+                f"GUI worker started helper PID={self._proc.pid}",
                 run_id=self.request.run_id,
                 source="gui-worker",
             )
@@ -189,11 +206,14 @@ class GuiTranscriptionWorker(threading.Thread):
 
                 if self._stop_event.is_set():
                     proc = self._proc
-                    if proc is not None and proc.poll() is None:
+                    if stop_requested_at is None:
+                        (job_dir / "cancel").touch()
+                        stop_requested_at = time.monotonic()
+                    elif proc is not None and proc.poll() is None and time.monotonic() - stop_requested_at > 5.0:
                         proc.terminate()
 
                 proc = self._proc
-                if proc is not None and proc.poll() is not None and stdout_queue.empty():
+                if proc is not None and proc.poll() is not None and not stdout_thread.is_alive() and stdout_queue.empty():
                     break
                 time.sleep(0.05)
 
@@ -235,13 +255,17 @@ class GuiTranscriptionWorker(threading.Thread):
                     f"WARNING: Transcript helper exited after completion (returncode={returncode}); GUI kept the finished output."
                 )
                 return
-            if self._recover_completed_output(
-                output_path=output_path,
+            published = job_dir / "published.txt"
+            if published.is_file() and self._recover_completed_output(
+                output_path=Path(published.read_text(encoding="utf-8")),
                 run_started=run_started,
                 last_progress=last_progress,
                 returncode=returncode,
                 stderr_text=stderr_text,
             ):
+                saw_completed = True
+                return
+            if saw_terminal:
                 return
             self._emit(
                 TranscriptionEvent(
@@ -277,8 +301,18 @@ class GuiTranscriptionWorker(threading.Thread):
                     except subprocess.TimeoutExpired:
                         pass
             self._proc = None
-            if request_json_path is not None:
+            if job_dir is not None:
                 try:
-                    request_json_path.unlink()
+                    (self.request.output_dir / f".{job_dir.name}.partial").unlink(missing_ok=True)
                 except OSError:
                     pass
+                if saw_completed and self.request.preprocess_keep_temp and (job_dir / "audio").is_dir():
+                    for name in ("request.json", "cancel", "published.txt"):
+                        try:
+                            (job_dir / name).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                else:
+                    cleanup_job_temp_dir(job_dir)
+            if self._terminal_event is not None:
+                self.output_queue.put_nowait(self._terminal_event)

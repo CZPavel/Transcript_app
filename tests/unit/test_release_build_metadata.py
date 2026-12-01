@@ -12,13 +12,13 @@ from app.transcribe.release_info import (
 )
 
 
-def test_release_metadata_matches_v02_packaging() -> None:
-    assert PORTABLE_RELEASE_VERSION == "V02"
-    assert PORTABLE_DIST_DIR_NAME == "TranscriptGpuApp_V02"
+def test_release_metadata_matches_v03_packaging() -> None:
+    assert PORTABLE_RELEASE_VERSION == "V03"
+    assert PORTABLE_DIST_DIR_NAME == "TranscriptGpuApp_V03"
     assert PORTABLE_EXE_NAME == "TranscriptGpuApp.exe"
     assert ICON_SOURCE_RELATIVE_PATH.as_posix().endswith("assets/source/transcript_app_icon_source.png")
     assert ICON_OUTPUT_RELATIVE_PATH.as_posix().endswith("assets/app_icon_v02.ico")
-    assert RELEASE_NOTES_BUNDLE_NAME == "RELEASE_NOTES_V02.md"
+    assert RELEASE_NOTES_BUNDLE_NAME == "RELEASE_NOTES_V03.md"
 
 
 def test_spec_references_v02_icon_asset_and_df_runtime() -> None:
@@ -37,8 +37,8 @@ def test_spec_references_v02_icon_asset_and_df_runtime() -> None:
 def test_build_script_targets_versioned_dist_folder() -> None:
     root = Path(__file__).resolve().parents[2]
     script_text = (root / "scripts" / "build_transcribe_app.ps1").read_text(encoding="utf-8")
-    assert "TranscriptGpuApp_V02" in script_text
-    assert "RELEASE_NOTES_V02.md" in script_text
+    assert "TranscriptGpuApp_V03" in script_text
+    assert "RELEASE_NOTES_V03.md" in script_text
     assert "generate_app_icon.py" in script_text
     assert "portable-manifest.txt" in script_text
     assert "fetch_deepfilternet_model.py" in script_text

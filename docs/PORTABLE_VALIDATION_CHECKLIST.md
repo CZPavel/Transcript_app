@@ -1,14 +1,14 @@
 # Portable Validation Checklist
 
-Use this after building `dist\TranscriptGpuApp_V02\` or after copying the folder to another PC.
+Use this after building `dist\TranscriptGpuApp_V03\` or after copying the folder to another PC.
 
 ## Static file checks
 
 - [ ] `TranscriptGpuApp.exe` exists
-- [ ] `app\transcribe\assets\std.rnnn` exists
-- [ ] `faster_whisper\assets\silero_vad_v6.onnx` exists
-- [ ] `models\large-v3\model.bin` exists
-- [ ] `models\deepfilternet\DeepFilterNet3\config.ini` exists
+- [ ] `_internal\app\transcribe\assets\std.rnnn` exists
+- [ ] `_internal\faster_whisper\assets\silero_vad_v6.onnx` exists
+- [ ] `_internal\models\large-v3\model.bin` exists
+- [ ] `_internal\models\deepfilternet\DeepFilterNet3\config.ini` exists
 - [ ] `df\deepfilternet3.py` or `_internal\df\deepfilternet3.py` exists
 - [ ] CUDA DLLs are present somewhere in the folder:
   - [ ] `cublas64_12.dll`
@@ -23,7 +23,8 @@ Use this after building `dist\TranscriptGpuApp_V02\` or after copying the folder
 Run:
 
 ```powershell
-.\TranscriptGpuApp.exe --env-report
+Start-Process -Wait -FilePath .\TranscriptGpuApp.exe -ArgumentList '--env-report --json --output-json env.json'
+Get-Content .\env.json
 ```
 
 Expected:
@@ -36,6 +37,8 @@ Expected:
 - [ ] AI import check reported as `imports=True` if the build should support `Add AI Enhance`
 - [ ] VRAM is at least 8000 MB
 - [ ] no blocking errors
+- [ ] `--audio-self-test --output-json audio.json` reports successful PCM decoding
+- [ ] `--audio-probe <file> --output-json probe.json` reports the expected container, codec and audio stream
 
 ## GUI checks
 
@@ -48,7 +51,8 @@ Expected:
 
 ## Runtime checks
 
-- [ ] RAW transcript works
+- [ ] MP3, M4A AAC, M4A ALAC, WAV and FLAC produce RAW transcripts
+- [ ] M4A AAC in Quad Compare + AI produces actual text and `ok` status in all six branches
 - [ ] Speech enhancement works
 - [ ] Quad Compare works
 - [ ] Quad Compare + `Add AI Enhance` produces `AI_UNIVERSAL` and `AI_FAR_FIELD` sections when AI runtime is READY

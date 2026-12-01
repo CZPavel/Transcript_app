@@ -1,6 +1,6 @@
 # Transcript_app
 
-Standalone Windows GPU desktop app for local MP3 transcription with:
+Standalone Windows GPU desktop app for local transcription from audio and video files with:
 
 - `Whisper large-v3`
 - `faster-whisper`
@@ -21,16 +21,16 @@ This repository was extracted from `sound-camera-payload-lab-byPJ` to isolate th
 
 Transcript_app is aimed at operators and engineers who need:
 
-- local transcription of meeting-style MP3 recordings
+- local transcription of meeting-style recordings
 - better results on noisy or far-field recordings
 - multiple preprocessing variants for later editorial consolidation
 - a GPU-only workflow that stays portable between capable Windows workstations
 
-The main intended use case is: take one MP3, run a reliable local transcript, and then optionally produce a richer compare output that can be pasted into GPT for final cleanup or consolidation.
+The main intended use case is: take one local audio or video file, run a reliable local transcript, and then optionally produce a richer compare output that can be pasted into GPT for final cleanup or consolidation.
 
 ## Highlights
 
-- Tkinter GUI for single-file `.mp3` transcription
+- Tkinter GUI for single-file audio or video transcription
 - GPU-first runtime profile: `cuda` + `float16`, with `int8_float16` retry fallback
 - honest runtime phases: `Preparing`, `Preprocessing`, `Loading model`, `Transcribing`, `Writing output`
 - isolated helper subprocesses for risky stages
@@ -46,13 +46,13 @@ The main intended use case is: take one MP3, run a reliable local transcript, an
   - both use DeepFilterNet after the existing FFmpeg preprocessing branch
 - portable PyInstaller one-folder build with bundled `large-v3` model support
 - PR-time GPT code review workflow
-- V02 portable packaging hardening for bundled DeepFilterNet runtime imports
+- content-based PyAV audio detection, stream selection, and automatic PCM WAV conversion when required
 
 ## Functional modes
 
 ### 1. Raw transcript
 
-- direct transcription from the source MP3
+- direct transcription from compatible sources with automatic conversion when required
 - output:
   - `<input_stem>.transcript.raw.large-v3-gpu.txt`
 
@@ -99,7 +99,7 @@ python -m app.transcribe_main
 
 ## Output contract
 
-- input scope: one `.mp3` file per run
+- input scope: one local media file per run
 - output file:
 
 ```text
@@ -125,7 +125,7 @@ This Markdown contains either 4 preprocessing variants (`ENHANCED`, `UNIVERSAL`,
 
 High-level pipeline:
 
-1. GUI selects input MP3 and output folder
+1. GUI selects an audio or video file and output folder
 2. startup preflight checks GPU, CUDA DLLs, model availability, and VRAM suitability
 3. GUI starts an isolated helper subprocess
 4. optional preprocessing runs in its own helper process
@@ -182,7 +182,8 @@ This creates two RAW outputs in a comparison folder so they can be reviewed side
 - troubleshooting known failures: `docs/TROUBLESHOOTING.md`
 - current state and handoff notes: `docs/HANDOFF.md`
 - provenance and extraction notes: `docs/PROVENANCE.md`
-- release notes: `docs/releases/V02.md`
+- release notes: [V03](docs/releases/V03.md) and [V02](docs/releases/V02.md)
+- [audio format support](docs/AUDIO_FORMAT_SUPPORT.md) and [V03 validation](docs/releases/V03_VALIDATION.md)
 - change history: `CHANGELOG.md`
 - next development targets: `ROADMAP.md`
 
@@ -223,10 +224,10 @@ pytest -q
 This produces the current portable folder:
 
 ```text
-dist\TranscriptGpuApp_V02\
+dist\TranscriptGpuApp_V03\
 ```
 
-V02 specifically fixes the portable DeepFilterNet runtime so `Add AI Enhance` no longer depends on a partially bundled `df` package.
+V03 reuses the V02 DeepFilterNet bundle and includes PyAV/FFmpeg DLLs and [third-party audio notices](docs/THIRD_PARTY_AUDIO_NOTICES.md). Use `-InstallDependencies` when preparing a fresh build environment.
 
 The build bundles:
 
@@ -239,13 +240,13 @@ The build bundles:
 - bundled `df` runtime with `df.deepfilternet3`
 - `README_FIRST.txt`
 - `RUNBOOK_PORTABLE.md`
-- `RELEASE_NOTES_V02.md`
+- `RELEASE_NOTES_V03.md`
 - `portable-manifest.txt`
 
 Portable validation command:
 
 ```powershell
-python scripts/validate_portable_dist.py dist\TranscriptGpuApp_V02
+python scripts/validate_portable_dist.py dist\TranscriptGpuApp_V03
 ```
 
 ## License

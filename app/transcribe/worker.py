@@ -5,13 +5,14 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable, Iterable
+from uuid import uuid4
 
 from .ai_enhancement import AiEnhancementResult, run_ai_enhance_subprocess
-from .audio import AudioMetadata, probe_audio_metadata
+from .audio import AudioMetadata, convert_audio_to_wav, probe_audio
 from .compare_markdown import choose_anchor_profile, render_quad_compare_markdown
 from .env import inspect_runtime_environment
-from .formatting import build_primary_output_path, format_raw_segment_line
+from .formatting import format_raw_segment_line, publish_transcript
 from .preprocess_profiles import QUAD_COMPARE_BASE_PROFILE_IDS, build_quad_compare_profile_ids, get_preprocess_profile
 from .preprocessing import build_preprocess_plan, cleanup_job_temp_dir, create_job_temp_dir, run_preprocess_subprocess
 from .service import FasterWhisperService, should_retry_with_int8_float16
@@ -56,8 +57,9 @@ class TranscriptionWorker(threading.Thread):
         *,
         request: TranscriptionRequest,
         output_queue: queue.Queue,
+        gui_job_dir: Path | None = None,
         environment_checker: Callable[[], object] = inspect_runtime_environment,
-        metadata_probe: Callable[[Path], AudioMetadata] = probe_audio_metadata,
+        metadata_probe: Callable[[Path], AudioMetadata] = probe_audio,
         service_factory: Callable[[TranscriptionRequest], FasterWhisperService] = FasterWhisperService,
         preprocessor: Callable[..., PreprocessResult] = run_preprocess_subprocess,
         ai_enhancer: Callable[..., AiEnhancementResult] = run_ai_enhance_subprocess,
@@ -73,6 +75,8 @@ class TranscriptionWorker(threading.Thread):
         self._stop_event = threading.Event()
         self._phase_started = time.monotonic()
         self._job_temp_dir: Path | None = None
+        self._gui_job_dir = gui_job_dir
+        self._active_audio_path = request.input_path
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -121,26 +125,43 @@ class TranscriptionWorker(threading.Thread):
         kwargs.setdefault("elapsed_phase_seconds", time.monotonic() - self._phase_started)
         self._emit(TranscriptionEvent(kind="progress", progress=TranscriptionProgress(**kwargs)))
 
-    def _cleanup_partial(self, path: Path) -> None:
-        if path.exists():
-            try:
-                path.unlink()
-            except OSError:
-                pass
-
     def _raise_if_stopped(self) -> None:
         if self._stop_event.is_set():
             raise TranscriptionCancelled()
 
     def _ensure_job_temp_dir(self) -> Path:
         if self._job_temp_dir is None:
-            self._job_temp_dir = create_job_temp_dir()
+            if self._gui_job_dir is None:
+                self._job_temp_dir = create_job_temp_dir()
+            else:
+                self._job_temp_dir = self._gui_job_dir / "audio"
+                self._job_temp_dir.mkdir()
         return self._job_temp_dir
 
+    def _publish_transcript(self, lines: Iterable[str]) -> Path:
+        job_id = self._gui_job_dir.name if self._gui_job_dir is not None else uuid4().hex
+        output_path = publish_transcript(
+            self.request.input_path,
+            self.request.output_dir,
+            self.request.run_mode,
+            self.request.output_dir / f".{job_id}.partial",
+            lines,
+            self._raise_if_stopped,
+        )
+        if self._gui_job_dir is not None:
+            try:
+                (self._gui_job_dir / "published.txt").write_text(str(output_path), encoding="utf-8")
+            except OSError as exc:
+                self._emit_log(f"WARNING: Could not record published output for recovery: {exc}")
+        self._emit_log(f"Output published: {output_path}")
+        return output_path
+
     def run(self) -> None:
+        completed = False
         try:
             self.request.validate()
             self._run_impl()
+            completed = True
         except TranscriptionCancelled:
             self._emit(TranscriptionEvent(kind="cancelled", message="Transcription cancelled by user."))
         except Exception as exc:
@@ -158,7 +179,9 @@ class TranscriptionWorker(threading.Thread):
                 )
             )
         finally:
-            if not self.request.preprocess_keep_temp:
+            if self.request.preprocess_keep_temp and completed and self._job_temp_dir is not None:
+                self._emit_log(f"Temporary audio kept: {self._job_temp_dir}")
+            else:
                 cleanup_job_temp_dir(self._job_temp_dir)
 
     def _run_impl(self) -> None:
@@ -185,7 +208,7 @@ class TranscriptionWorker(threading.Thread):
 
         self._begin_phase(
             "validating",
-            message="Reading audio metadata...",
+            message="Checking audio stream and decoding a sample...",
             phase_label="Preparing",
             model_state="Not loaded",
             preprocess_state="Pending",
@@ -194,20 +217,54 @@ class TranscriptionWorker(threading.Thread):
         metadata = self.metadata_probe(self.request.input_path)
         audio_duration = metadata.duration_seconds
         self._emit_log(
-            f"Input: {self.request.input_path.name} | duration={audio_duration or 0:.1f}s | device={self.request.device}"
+            f"Input: {self.request.input_path.name} | extension={self.request.input_path.suffix or '(none)'} | "
+            f"{metadata.describe()} | backend=PyAV / FFmpeg | device={self.request.device}"
         )
+        self._raise_if_stopped()
+        if metadata.conversion_reason:
+            self._begin_phase(
+                "converting-audio",
+                message="Decoding / converting audio...",
+                phase_label="Decoding / converting audio",
+                audio_duration=audio_duration,
+                indeterminate=audio_duration is None,
+            )
+            self._emit_log(f"Audio conversion reason: {metadata.conversion_reason}")
+            self._active_audio_path = self._ensure_job_temp_dir() / "source-audio.wav"
+            converted = convert_audio_to_wav(
+                self.request.input_path,
+                self._active_audio_path,
+                metadata,
+                stop_callback=self._raise_if_stopped,
+                progress_callback=lambda seconds: self._emit_progress(
+                    phase="converting-audio",
+                    phase_label="Decoding / converting audio",
+                    message="Decoding / converting audio...",
+                    processed_seconds=seconds,
+                    audio_duration=audio_duration,
+                    indeterminate=audio_duration is None,
+                ),
+            )
+            audio_duration = converted.duration_seconds
+            self._emit_log(
+                f"Audio input: Converted | WAV pcm_s16le | {converted.sample_rate_hz} Hz | "
+                f"{converted.channels} channels ({converted.layout}) | duration={audio_duration:.3f}s | "
+                f"conversion time={converted.elapsed_seconds:.3f}s"
+            )
+        else:
+            self._emit_log("Audio input: Direct decoding")
         self._emit_log(
             f"Language strategy: {language_strategy_label(self.request.language_strategy)} | runtime language="
             f"{self.request.effective_language() or 'auto'}"
         )
 
         if self.request.run_mode in {RUN_MODE_QUAD_COMPARE, RUN_MODE_TRIPLE_COMPARE}:
-            self._run_quad_compare(audio_duration=audio_duration)
+            self._run_quad_compare(audio_duration=audio_duration, metadata=metadata)
             return
         self._run_single(audio_duration=audio_duration)
 
     def _run_single(self, *, audio_duration: float | None) -> None:
-        active_audio_path = self.request.input_path
+        active_audio_path = self._active_audio_path
         preprocess_state = "Disabled"
         if self.request.preprocess_enabled and self.request.preprocess_profile != PREPROCESS_PROFILE_OFF:
             preprocess_result = self._run_preprocess_step(
@@ -223,14 +280,6 @@ class TranscriptionWorker(threading.Thread):
             if preprocess_result.plan.degraded:
                 self._emit_log("WARNING: ARNNDN model unavailable; used fallback preprocessing chain.")
 
-        output_path = build_primary_output_path(
-            self.request.input_path,
-            self.request.output_dir,
-            self.request.run_mode,
-        )
-        partial_path = output_path.with_suffix(output_path.suffix + ".partial")
-        self._emit_log(f"Output target: {output_path}")
-
         service_cache: dict[str, FasterWhisperService] = {}
         run_result, final_compute_type = self._transcribe_with_retry(
             audio_path=active_audio_path,
@@ -241,21 +290,13 @@ class TranscriptionWorker(threading.Thread):
             service_cache=service_cache,
         )
         self._write_raw_output(
-            output_path=output_path,
-            partial_path=partial_path,
             run_result=run_result,
             compute_type=final_compute_type,
             preprocess_state=preprocess_state,
             success_message="RAW transcript created successfully.",
         )
 
-    def _run_quad_compare(self, *, audio_duration: float | None) -> None:
-        output_path = build_primary_output_path(
-            self.request.input_path,
-            self.request.output_dir,
-            self.request.run_mode,
-        )
-        self._emit_log(f"Output target: {output_path}")
+    def _run_quad_compare(self, *, audio_duration: float | None, metadata: AudioMetadata) -> None:
         self._emit_log("Quad Compare mode enabled.")
         self._emit_log(f"Add AI Enhance: {'enabled' if self.request.add_ai_enhance else 'disabled'}")
 
@@ -372,8 +413,9 @@ class TranscriptionWorker(threading.Thread):
             profile_results=profile_results,
             anchor_profile_id=anchor_profile_id,
             generated_at=datetime.now(),
+            source_audio=metadata,
         )
-        output_path.write_text(markdown, encoding="utf-8")
+        output_path = self._publish_transcript((markdown,))
         self._emit_log(f"Quad Compare anchor profile: {anchor_profile_id}")
         self._emit_progress(
             phase="completed",
@@ -471,7 +513,7 @@ class TranscriptionWorker(threading.Thread):
             indeterminate=True,
         )
         return self.preprocessor(
-            input_path=self.request.input_path,
+            input_path=self._active_audio_path,
             temp_dir=temp_dir,
             plan=plan,
             audio_duration=audio_duration,
@@ -601,9 +643,7 @@ class TranscriptionWorker(threading.Thread):
         self._emit_log(f"Model load + graph init time: {model_load_seconds:.1f}s")
 
         info_duration = getattr(info, "duration", None)
-        effective_duration = audio_duration
-        if effective_duration is None and info_duration:
-            effective_duration = float(info_duration)
+        effective_duration = float(info_duration) if info_duration else audio_duration
         info_language = getattr(info, "language", "") or active_request.effective_language() or "auto-unknown"
         language_probability = getattr(info, "language_probability", None)
         prob_text = f"{language_probability:.3f}" if isinstance(language_probability, (float, int)) else "n/a"
@@ -673,8 +713,6 @@ class TranscriptionWorker(threading.Thread):
     def _write_raw_output(
         self,
         *,
-        output_path: Path,
-        partial_path: Path,
         run_result: TranscriptionRunResult,
         compute_type: str,
         preprocess_state: str,
@@ -692,13 +730,10 @@ class TranscriptionWorker(threading.Thread):
             preprocess_state=preprocess_state,
             indeterminate=True,
         )
-        self._cleanup_partial(partial_path)
-        with partial_path.open("w", encoding="utf-8") as fh:
-            for segment in run_result.segments:
-                fh.write(format_raw_segment_line(segment.start_seconds, segment.end_seconds, segment.text) + "\n")
-        if output_path.exists():
-            output_path.unlink()
-        partial_path.replace(output_path)
+        output_path = self._publish_transcript(
+            format_raw_segment_line(segment.start_seconds, segment.end_seconds, segment.text) + "\n"
+            for segment in run_result.segments
+        )
         self._emit_log("Model cleanup deferred to avoid post-transcription native cleanup crash risk.")
         self._emit_progress(
             phase="completed",

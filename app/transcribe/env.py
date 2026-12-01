@@ -257,6 +257,15 @@ def build_environment_report_lines(environment: EnvironmentCheck) -> list[str]:
     status = "READY" if environment.ready else "NOT READY"
     lines = [f"Environment status: {status}"]
     lines.append(f"Python: {environment.python_version}")
+    if environment.av_available:
+        try:
+            from .audio import audio_runtime_info
+
+            audio = audio_runtime_info()
+            lines.append(f"Audio backend: {audio.get('backend', 'PyAV')} | PyAV={audio.get('pyav_version', 'unknown')}")
+            lines.append(f"FFmpeg libraries: {audio.get('ffmpeg_libraries', 'unknown')}")
+        except Exception as exc:
+            lines.append(f"Audio runtime details unavailable: {exc}")
     if environment.portable_root:
         lines.append(f"Portable root: {environment.portable_root}")
     if environment.gpu_name:
